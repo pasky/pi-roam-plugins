@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { FocusPrompt, NextResponse, PreviousResponse, ToggleTerminal } from "./commands.ts";
 import {
 	distanceFromBottom,
+	distanceFromTop,
 	findAnswerElements,
 	findPromptInput,
 	findSessionFrame,
@@ -166,7 +167,14 @@ export function KeyboardFlowController({ session, conversation }: SideCommandsPr
 			);
 			const remaining = distanceFromBottom(scroller);
 			const jump = pickResponseJump(offsets, remaining, direction);
-			if (jump.kind === "none") return;
+			if (jump.kind === "none") {
+				// If we're at the oldest drawn response but there's still room above, scroll up a page so
+				// PlainList draws/fetches earlier rows above its KEEP_ROWS window.
+				if (direction === "prev" && distanceFromTop(scroller) > 1) {
+					scrollTranscriptAsReader(scroller, pane, pageScrollDelta("up", scroller.clientHeight), "PageUp");
+				}
+				return;
+			}
 			if (jump.kind === "end") {
 				scrollTranscriptAsReader(scroller, pane, remaining + scroller.clientHeight, "PageDown");
 				return;

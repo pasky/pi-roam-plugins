@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+	findAnswerElements,
 	findTranscriptContainer,
 	findTranscriptPaneBody,
 	pageScrollDelta,
@@ -39,6 +40,24 @@ test("findTranscriptPaneBody and findTranscriptContainer locate the coding frame
 	assert.equal(findTranscriptPaneBody("s1", doc), paneBody as unknown as HTMLElement);
 	assert.equal(findTranscriptContainer("s1", doc), paneBody as unknown as HTMLElement);
 	assert.equal(findTranscriptPaneBody("other", doc), null);
+});
+
+test("findAnswerElements measures the enclosing [data-row-key] wrapper so content-visibility: auto rows keep real rects", () => {
+	const rowOlder = { getBoundingClientRect: () => ({ top: -800 }) };
+	const rowNewer = { getBoundingClientRect: () => ({ top: -200 }) };
+	// Skipped descendants inside content-visibility: auto report top === 0, whereas their [data-row-key] wrapper has real top.
+	const answerOlder = {
+		getBoundingClientRect: () => ({ top: 0 }),
+		closest: (sel: string) => (sel === "[data-row-key]" ? rowOlder : null),
+	};
+	const answerNewer = {
+		getBoundingClientRect: () => ({ top: 0 }),
+		closest: (sel: string) => (sel === "[data-row-key]" ? rowNewer : null),
+	};
+	const scroller = {
+		querySelectorAll: (sel: string) => (sel === '[data-transcript-answer="final"]' ? [answerNewer, answerOlder] : []),
+	} as unknown as ParentNode;
+	assert.deepEqual(findAnswerElements(scroller), [rowOlder, rowNewer]);
 });
 
 test("pageScrollDelta scrolls 85% of viewport height with a 120px floor", () => {
