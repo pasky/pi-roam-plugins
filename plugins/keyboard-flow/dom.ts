@@ -1,0 +1,136 @@
+// Pure DOM lookup and decision helpers for keyboard-flow.
+
+/** Interactive elements inside a transcript pane whose clicks should not redirect focus to the composer prompt. */
+const INTERACTIVE_SELECTOR = [
+	"a",
+	"button",
+	"input",
+	"textarea",
+	"select",
+	"summary",
+	"label",
+	'[role="button"]',
+	'[role="link"]',
+	'[role="menuitem"]',
+	'[role="option"]',
+	"[data-composer]",
+	'[contenteditable="true"]',
+	'[contenteditable=""]',
+	"[tabindex]:not([data-pane-body])",
+].join(", ");
+
+/** Finds the element whose `attr` equals `value`, avoiding CSS selector escaping issues. */
+export function findByDataAttr(root: ParentNode, attr: string, value: string): HTMLElement | null {
+	for (const element of root.querySelectorAll<HTMLElement>(`[${attr}]`)) {
+		if (element.getAttribute(attr) === value) return element;
+	}
+	return null;
+}
+
+/** The session's transcript container (`[data-transcript-session=<session>]`). */
+export function findTranscriptSession(session: string, root: ParentNode): HTMLElement | null {
+	return findByDataAttr(root, "data-transcript-session", session);
+}
+
+/** The coding frame wrapping the session's panes, falling back to the transcript's pane grid ancestor. */
+export function findSessionFrame(session: string, root: ParentNode): HTMLElement | null {
+	const frame = findByDataAttr(root, "data-coding-session", session);
+	if (frame !== null) return frame;
+	const transcript = findTranscriptSession(session, root);
+	if (transcript === null) return null;
+	return transcript.closest<HTMLElement>("[data-coding-area]") ?? transcript.parentElement;
+}
+
+/** The transcript pane's focusable `[data-pane-body]` element for `session`, if mounted in a pane layout. */
+export function findTranscriptPaneBody(session: string, root: ParentNode): HTMLElement | null {
+	const transcript = findTranscriptSession(session, root);
+	return transcript?.closest<HTMLElement>('[data-pane="transcript"][data-pane-body]') ?? null;
+}
+
+/** Finds the focusable chat prompt input inside `scope` (a transcript pane or session container). */
+export function findPromptInput(scope: ParentNode): HTMLElement | null {
+	const message = scope.querySelector<HTMLElement>("[data-composer-field] [data-message]");
+	if (message !== null) {
+		if (isDirectlyFocusableEditable(message)) return message;
+		const nested = message.querySelector<HTMLElement>(
+			'[contenteditable="true"], [contenteditable=""], textarea, [role="textbox"]',
+		);
+		if (nested !== null) return nested;
+		return message;
+	}
+	return scope.querySelector<HTMLElement>(
+		'[data-composer-field] [contenteditable="true"], [data-composer-field] [contenteditable=""], [data-composer-field] textarea, [data-composer-field] [role="textbox"]',
+	);
+}
+
+function isDirectlyFocusableEditable(element: HTMLElement): boolean {
+	const ce = element.getAttribute("contenteditable");
+	if (ce === "true" || ce === "" || ce === "plaintext-only") return true;
+	const tag = element.tagName.toLowerCase();
+	return tag === "textarea" || tag === "input" || element.getAttribute("role") === "textbox";
+}
+
+/** Finds the transcript's scroll container inside `scope`. */
+export function findTranscriptScroller(scope: ParentNode): HTMLElement | null {
+	return scope.querySelector<HTMLElement>("[data-transcript-scroller]");
+}
+
+/** Scroll delta in pixels for PageUp / PageDown inside the transcript scroller. */
+export function pageScrollDelta(direction: "up" | "down", clientHeight: number): number {
+	const step = Math.max(120, Math.round(clientHeight * 0.85));
+	return direction === "up" ? -step : step;
+}
+
+/** Whether `target` is inside an interactive control (or the composer itself) within `paneBody`. */
+export function isInteractiveTarget(target: Element | null, paneBody: Element): boolean {
+	if (target === null) return false;
+	const hit = target.closest(INTERACTIVE_SELECTOR);
+	return hit !== null && paneBody.contains(hit);
+}
+
+/** Whether a suggestion/mention listbox is currently open, so PageUp/PageDown should stay with it. */
+export function isAutocompleteOpen(target: Element, doc: Document): boolean {
+	if (target.getAttribute("aria-expanded") === "true") return true;
+	if (target.closest('[aria-expanded="true"]') !== null) return true;
+	return doc.querySelector('[role="listbox"]') !== null;
+}
+
+/** Whether `active` is currently focused inside (or on the pane body of) the session's Terminals pane. */
+export function isFocusInTerminalsPane(active: Element | null, frame: ParentNode | null): boolean {
+	if (active === null || frame === null) return false;
+	if (frame instanceof Node && !frame.contains(active)) return false;
+	if (active.closest("[data-terminals-pane]") !== null) return true;
+	const paneBody = active.closest("[data-pane-body]");
+	if (paneBody !== null && paneBody.querySelector("[data-terminals-pane]") !== null) return true;
+	return false;
+}
+
+/** The observed state of the session's Terminals pane DOM. */
+export type TerminalPaneState =
+	| { readonly kind: "none" }
+	| { readonly kind: "loading" }
+	| { readonly kind: "empty"; readonly newButton: HTMLButtonElement }
+	| { readonly kind: "running"; readonly input: HTMLTextAreaElement }
+	| { readonly kind: "ended" }
+	| { readonly kind: "unavailable" };
+
+/** Inspects the Terminals pane inside `frame` to decide whether to focus, auto-spawn, or wait. */
+export function terminalPaneState(frame: ParentNode): TerminalPaneState {
+	const pane = frame.querySelector("[data-terminals-pane]");
+	if (pane === null) return { kind: "none" };
+	if (pane.querySelector("[data-terminals-refused], [data-terminals-nowhere]") !== null) {
+		return { kind: "unavailable" };
+	}
+	if (pane.querySelector("[data-terminals-empty]") !== null) {
+		const button = pane.querySelector<HTMLButtonElement>("button[data-terminals-new]");
+		if (button !== null && !button.disabled) return { kind: "empty", newButton: button };
+		return { kind: "loading" };
+	}
+	const terminal = pane.querySelector<HTMLElement>("[data-terminal]");
+	if (terminal !== null) {
+		if (terminal.getAttribute("data-terminal-state") === "ended") return { kind: "ended" };
+		const input = terminal.querySelector<HTMLTextAreaElement>("textarea[data-terminal-input]");
+		if (input !== null) return { kind: "running", input };
+	}
+	return { kind: "loading" };
+}

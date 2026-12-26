@@ -1,0 +1,229 @@
+// Headless session controller: auto-focuses the chat prompt when returning to the transcript pane,
+// scrolls the transcript backlog on PageUp/PageDown from inside the prompt, and implements the
+// smart single-terminal toggle command.
+
+import { plugin, useCommand, useNarrowViewport } from "@earendil-works/pi-roam/v1/web";
+import { TerminalsPane } from "@earendil-works/pi-roam/v1/web/terminals";
+import { type SideCommandsProps, useOpenConversation, useSessionSide } from "@earendil-works/pi-roam/v1/web/transcript";
+import { useCallback, useEffect, useRef } from "react";
+import { FocusPrompt, ToggleTerminal } from "./commands.ts";
+import {
+	findPromptInput,
+	findSessionFrame,
+	findTranscriptPaneBody,
+	findTranscriptScroller,
+	findTranscriptSession,
+	isAutocompleteOpen,
+	isFocusInTerminalsPane,
+	isInteractiveTarget,
+	pageScrollDelta,
+	terminalPaneState,
+} from "./dom.ts";
+
+const keyboardFlowWeb = plugin("pasky.keyboard-flow");
+
+/** Hidden side-part token used solely to mount `KeyboardFlowController` inside every session's side area. */
+export const KeyboardFlowPart = keyboardFlowWeb.sidePart<undefined>("flow");
+
+/** Maximum time to wait for a newly opened/spawned Terminals pane to mount and settle. */
+const TERMINAL_SETTLE_TIMEOUT_MS = 4000;
+
+/** Whether the current device is a touch/coarse-pointer screen where auto-focusing raises an on-screen keyboard. */
+function isCoarsePointer(): boolean {
+	return typeof window !== "undefined" && typeof window.matchMedia === "function"
+		? window.matchMedia("(pointer: coarse)").matches
+		: false;
+}
+
+/** Whether there is a non-collapsed text selection on the page (e.g. user dragged to copy from backlog). */
+function hasTextSelection(): boolean {
+	const selection = window.getSelection();
+	return selection !== null && !selection.isCollapsed;
+}
+
+/** Headless per-session keyboard UX controller (see file header). */
+export function KeyboardFlowController({ session, conversation }: SideCommandsProps<undefined>) {
+	const side = useSessionSide();
+	const openConversation = useOpenConversation();
+	const narrow = useNarrowViewport();
+	const cancelSettleRef = useRef<(() => void) | null>(null);
+
+	const cancelSettle = useCallback(() => {
+		cancelSettleRef.current?.();
+		cancelSettleRef.current = null;
+	}, []);
+
+	useEffect(() => cancelSettle, [cancelSettle]);
+
+	const focusChatPrompt = useCallback(() => {
+		const transcript = findTranscriptSession(session, document);
+		if (transcript === null) return false;
+		const prompt = findPromptInput(transcript);
+		if (prompt === null) return false;
+		prompt.focus({ preventScroll: true });
+		return true;
+	}, [session]);
+
+	const jumpToChatPrompt = useCallback(() => {
+		cancelSettle();
+		openConversation?.(conversation);
+		focusChatPrompt();
+		requestAnimationFrame(() => {
+			focusChatPrompt();
+		});
+	}, [cancelSettle, conversation, focusChatPrompt, openConversation]);
+
+	const toggleTerminal = useCallback(() => {
+		const frame = findSessionFrame(session, document);
+		if (isFocusInTerminalsPane(document.activeElement, frame)) {
+			jumpToChatPrompt();
+			return;
+		}
+		if (side === undefined) return;
+		cancelSettle();
+		side.open(TerminalsPane);
+
+		let spawned = false;
+		let done = false;
+		let observer: MutationObserver | null = null;
+		let timer: ReturnType<typeof setTimeout> | null = null;
+		let raf: number | null = null;
+
+		const stop = () => {
+			if (done) return;
+			done = true;
+			observer?.disconnect();
+			observer = null;
+			if (timer !== null) {
+				clearTimeout(timer);
+				timer = null;
+			}
+			if (raf !== null) {
+				cancelAnimationFrame(raf);
+				raf = null;
+			}
+			if (cancelSettleRef.current === stop) cancelSettleRef.current = null;
+		};
+		cancelSettleRef.current = stop;
+
+		const check = () => {
+			if (done) return;
+			const currentFrame = findSessionFrame(session, document);
+			if (currentFrame === null) return;
+			const state = terminalPaneState(currentFrame);
+			switch (state.kind) {
+				case "running":
+					if (!narrow && !isCoarsePointer()) state.input.focus({ preventScroll: true });
+					stop();
+					return;
+				case "empty":
+					if (!spawned) {
+						spawned = true;
+						state.newButton.click();
+					}
+					return;
+				case "ended":
+				case "unavailable":
+					stop();
+					return;
+				case "none":
+				case "loading":
+					return;
+			}
+		};
+
+		const observeRoot = frame ?? document.body;
+		observer = new MutationObserver(check);
+		observer.observe(observeRoot, { childList: true, subtree: true, attributes: true });
+		timer = setTimeout(stop, TERMINAL_SETTLE_TIMEOUT_MS);
+		raf = requestAnimationFrame(check);
+	}, [cancelSettle, jumpToChatPrompt, narrow, session, side]);
+
+	useCommand(ToggleTerminal, side === undefined ? undefined : toggleTerminal);
+	useCommand(FocusPrompt, openConversation === undefined ? undefined : jumpToChatPrompt);
+
+	// 1. Auto-focus chat prompt when focus lands on the transcript pane body (mirroring TerminalView's useFocusFromAround)
+	//    or on a plain click on non-interactive transcript space without selecting text.
+	useEffect(() => {
+		if (narrow || isCoarsePointer()) return;
+
+		let pressedInTranscript = false;
+
+		const onPointerDown = (event: PointerEvent) => {
+			const paneBody = findTranscriptPaneBody(session, document);
+			pressedInTranscript = paneBody !== null && event.target instanceof Node && paneBody.contains(event.target);
+		};
+
+		const onPointerRelease = () => {
+			pressedInTranscript = false;
+		};
+
+		const onFocus = (event: FocusEvent) => {
+			if (pressedInTranscript || hasTextSelection()) return;
+			const paneBody = findTranscriptPaneBody(session, document);
+			if (paneBody === null || event.target !== paneBody) return;
+			focusChatPrompt();
+		};
+
+		const onClick = (event: MouseEvent) => {
+			if (event.button !== 0 || event.defaultPrevented || hasTextSelection()) return;
+			const paneBody = findTranscriptPaneBody(session, document);
+			if (paneBody === null || !(event.target instanceof Element) || !paneBody.contains(event.target)) return;
+			if (isInteractiveTarget(event.target, paneBody)) return;
+			focusChatPrompt();
+		};
+
+		// If focus is already sitting on the transcript pane body when this mounts, forward it immediately.
+		const initialBody = findTranscriptPaneBody(session, document);
+		if (initialBody !== null && document.activeElement === initialBody && !hasTextSelection()) {
+			focusChatPrompt();
+		}
+
+		document.addEventListener("focus", onFocus, { capture: true });
+		document.addEventListener("click", onClick);
+		window.addEventListener("pointerdown", onPointerDown, { capture: true });
+		window.addEventListener("pointerup", onPointerRelease, { capture: true });
+		window.addEventListener("pointercancel", onPointerRelease, { capture: true });
+		return () => {
+			document.removeEventListener("focus", onFocus, { capture: true });
+			document.removeEventListener("click", onClick);
+			window.removeEventListener("pointerdown", onPointerDown, { capture: true });
+			window.removeEventListener("pointerup", onPointerRelease, { capture: true });
+			window.removeEventListener("pointercancel", onPointerRelease, { capture: true });
+		};
+	}, [focusChatPrompt, narrow, session]);
+
+	// 2. Scroll the transcript backlog on PageUp/PageDown while typing in the chat prompt.
+	useEffect(() => {
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+			if (event.key !== "PageUp" && event.key !== "PageDown") return;
+			if (!(event.target instanceof Element)) return;
+			const transcript = findTranscriptSession(session, document);
+			if (transcript === null || !transcript.contains(event.target)) return;
+			if (event.target.closest("[data-composer-field]") === null) return;
+			if (isAutocompleteOpen(event.target, document)) return;
+
+			const scroller = findTranscriptScroller(transcript);
+			if (scroller === null) return;
+			event.preventDefault();
+			const direction = event.key === "PageUp" ? "up" : "down";
+			scroller.scrollBy({ top: pageScrollDelta(direction, scroller.clientHeight), behavior: "instant" });
+		};
+
+		document.addEventListener("keydown", onKeyDown, { capture: true });
+		return () => document.removeEventListener("keydown", onKeyDown, { capture: true });
+	}, [session]);
+
+	return null;
+}
+
+/** Never rendered (`opens: "open"` and nothing opens `KeyboardFlowPart`). */
+export function EmptyPane() {
+	return null;
+}
+
+/** Never rendered (`opens: "open"` keeps the entry out of the "+" menu). */
+export function EmptyIcon() {
+	return null;
+}

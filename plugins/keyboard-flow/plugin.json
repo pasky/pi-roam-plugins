@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "pasky.keyboard-flow",
+	"version": "0.1.0",
+	"title": "Keyboard flow",
+	"description": "Keeps focus in the chat prompt when returning to the transcript, lets PageUp/PageDown scroll the transcript from the prompt, and adds a smart single-terminal toggle command.",
+	"requires": ["pi.transcript", "pi.terminals"]
+}
