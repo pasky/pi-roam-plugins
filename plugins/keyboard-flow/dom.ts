@@ -94,6 +94,86 @@ export function pageScrollDelta(direction: "up" | "down", clientHeight: number):
 	return direction === "up" ? -step : step;
 }
 
+/** Breathing room kept above a jumped-to response's top edge inside the transcript scroller. */
+export const RESPONSE_TOP_MARGIN = 16;
+
+/** Pixel tolerance when deciding whether a response's start is already parked at the top margin. */
+export const RESPONSE_JUMP_EPSILON = 8;
+
+/** Assistant response elements in `scroller`, ordered visually from top (oldest) to bottom (newest). */
+export function findAnswerElements(scroller: ParentNode): HTMLElement[] {
+	const finals = [...scroller.querySelectorAll<HTMLElement>('[data-transcript-answer="final"]')];
+	const items = finals.length > 0 ? finals : [...scroller.querySelectorAll<HTMLElement>("[data-transcript-answer]")];
+	return items.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+}
+
+/** How many pixels remain between the current scroll position and the very bottom of `scroller`. */
+export function distanceFromBottom(scroller: HTMLElement): number {
+	if (typeof getComputedStyle === "function" && getComputedStyle(scroller).flexDirection === "column-reverse") {
+		return Math.max(0, -scroller.scrollTop);
+	}
+	return Math.max(0, scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight);
+}
+
+/** Decision for jumping between assistant responses in a transcript scroller. */
+export type ResponseJump =
+	| { readonly kind: "index"; readonly index: number; readonly delta: number }
+	| { readonly kind: "end" }
+	| { readonly kind: "none" };
+
+/**
+ * Picks the next scroll step from sorted visual offsets (`rect.top - scrollerTop - RESPONSE_TOP_MARGIN`):
+ * - `"prev"`: jumps to the last response starting above the top margin (either the top of a long response
+ *   currently scrolled partway through, or the preceding response once parked at the top).
+ * - `"next"`: jumps to the first response starting below the top margin, or to `"end"` once past the last
+ *   response (or when that response would already reach the bottom).
+ */
+export function pickResponseJump(
+	offsets: readonly number[],
+	remainingBottom: number,
+	direction: "prev" | "next",
+	epsilon: number = RESPONSE_JUMP_EPSILON,
+): ResponseJump {
+	if (direction === "prev") {
+		for (let i = offsets.length - 1; i >= 0; i--) {
+			const delta = offsets[i];
+			if (delta !== undefined && delta < -epsilon) return { kind: "index", index: i, delta };
+		}
+		return { kind: "none" };
+	}
+	if (remainingBottom <= epsilon) return { kind: "none" };
+	for (let i = 0; i < offsets.length; i++) {
+		const delta = offsets[i];
+		if (delta !== undefined && delta > epsilon) {
+			if (delta >= remainingBottom - epsilon) return { kind: "end" };
+			return { kind: "index", index: i, delta };
+		}
+	}
+	return { kind: "end" };
+}
+
+/**
+ * Scrolls `scroller` as a real reader gesture so `PlainList`'s `listenToReader` marks `gestured() === true`:
+ * scrolling down to the end re-engages follow-the-end mode, and scrolling up near the top loads earlier rows.
+ */
+export function scrollTranscriptAsReader(
+	scroller: HTMLElement,
+	pane: ParentNode,
+	delta: number,
+	key: "PageUp" | "PageDown",
+): void {
+	// Non-bubbling keydown directly on the scroller satisfies PlainList's passive `listenToReader` without
+	// reaching window/document key dispatchers.
+	scroller.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: false }));
+	const before = distanceFromBottom(scroller);
+	if (delta > 0 && before <= 1) {
+		const toEnd = pane.querySelector<HTMLButtonElement>("[data-transcript-to-end][data-shown] button");
+		toEnd?.click();
+		return;
+	}
+	scroller.scrollBy({ top: delta, behavior: "instant" });
+}
+
 /** Whether `target` is inside an interactive control (or the composer itself) within `paneBody`. */
 export function isInteractiveTarget(target: Element | null, paneBody: Element): boolean {
 	if (target === null) return false;

@@ -6,6 +6,8 @@ const en = {
 	partTitle: "Keyboard flow",
 	toggleTerminal: "Toggle terminal",
 	focusPrompt: "Focus chat prompt",
+	previousResponse: "Previous response",
+	nextResponse: "Next response",
 };
 
 export const messages = keyboardFlowPlugin.messages({
@@ -15,5 +17,7 @@ export const messages = keyboardFlowPlugin.messages({
 		partTitle: "Tastaturfluss",
 		toggleTerminal: "Terminal umschalten",
 		focusPrompt: "Chat-Eingabe fokussieren",
+		previousResponse: "Vorherige Antwort",
+		nextResponse: "Nächste Antwort",
 	},
 });

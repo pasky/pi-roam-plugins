@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { findTranscriptContainer, findTranscriptPaneBody, pageScrollDelta, terminalPaneState } from "../dom.ts";
+import {
+	findTranscriptContainer,
+	findTranscriptPaneBody,
+	pageScrollDelta,
+	pickResponseJump,
+	terminalPaneState,
+} from "../dom.ts";
 
 /** Minimal queryable stub for exercising DOM helpers in plain Node tests. */
 function fakeNode(
@@ -40,6 +46,23 @@ test("pageScrollDelta scrolls 85% of viewport height with a 120px floor", () => 
 	assert.equal(pageScrollDelta("down", 800), 680);
 	assert.equal(pageScrollDelta("up", 100), -120);
 	assert.equal(pageScrollDelta("down", 0), 120);
+});
+
+test("pickResponseJump steps cleanly between responses and returns to the end", () => {
+	// Long latest response scrolled off top -> first prev jumps to its top (-350), not skipping it.
+	assert.deepEqual(pickResponseJump([-1200, -700, -350], 0, "prev"), { kind: "index", index: 2, delta: -350 });
+	// Short latest response already visible (+400), previous response starts off-screen (-150) -> jumps to previous (-150).
+	assert.deepEqual(pickResponseJump([-900, -150, 400], 0, "prev"), { kind: "index", index: 1, delta: -150 });
+	// Parked at response 1 (offset 0 within epsilon) -> prev steps to response 0, next steps to response 2.
+	assert.deepEqual(pickResponseJump([-500, 2, 320], 900, "prev"), { kind: "index", index: 0, delta: -500 });
+	assert.deepEqual(pickResponseJump([-500, 2, 320], 900, "next"), { kind: "index", index: 2, delta: 320 });
+	// Next response would reach past remainingBottom -> jumps directly to end (re-engaging follow mode).
+	assert.deepEqual(pickResponseJump([-500, 0, 320], 300, "next"), { kind: "end" });
+	// Parked at the last response's top with scroll left below -> next jumps to end.
+	assert.deepEqual(pickResponseJump([-500, 0], 450, "next"), { kind: "end" });
+	// Already at the bottom -> next is a no-op; at the very top -> prev is a no-op.
+	assert.deepEqual(pickResponseJump([-500, 120], 0, "next"), { kind: "none" });
+	assert.deepEqual(pickResponseJump([0, 400], 600, "prev"), { kind: "none" });
 });
 
 test("terminalPaneState distinguishes none, loading, empty, running, ended, and unavailable", () => {

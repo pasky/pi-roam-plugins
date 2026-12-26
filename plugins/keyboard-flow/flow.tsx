@@ -6,8 +6,10 @@ import { plugin, useCommand, useNarrowViewport } from "@earendil-works/pi-roam/v
 import { TerminalsPane } from "@earendil-works/pi-roam/v1/web/terminals";
 import { type SideCommandsProps, useOpenConversation, useSessionSide } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useCallback, useEffect, useRef } from "react";
-import { FocusPrompt, ToggleTerminal } from "./commands.ts";
+import { FocusPrompt, NextResponse, PreviousResponse, ToggleTerminal } from "./commands.ts";
 import {
+	distanceFromBottom,
+	findAnswerElements,
 	findPromptInput,
 	findSessionFrame,
 	findTranscriptContainer,
@@ -17,6 +19,9 @@ import {
 	isFocusInTerminalsPane,
 	isInteractiveTarget,
 	pageScrollDelta,
+	pickResponseJump,
+	RESPONSE_TOP_MARGIN,
+	scrollTranscriptAsReader,
 	terminalPaneState,
 } from "./dom.ts";
 
@@ -139,8 +144,45 @@ export function KeyboardFlowController({ session, conversation }: SideCommandsPr
 		raf = requestAnimationFrame(check);
 	}, [cancelSettle, jumpToChatPrompt, narrow, session, side]);
 
+	const jumpResponse = useCallback(
+		(direction: "prev" | "next") => {
+			const frame = findSessionFrame(session, document);
+			const active = document.activeElement;
+			const activePane =
+				frame !== null && active instanceof Element && frame.contains(active)
+					? active.closest<HTMLElement>("[data-pane-body], [data-coding-view], [data-transcript-session]")
+					: null;
+			const pane =
+				activePane !== null && findTranscriptScroller(activePane) !== null
+					? activePane
+					: findTranscriptContainer(session, document);
+			if (pane === null) return;
+			const scroller = findTranscriptScroller(pane);
+			if (scroller === null) return;
+
+			const scrollerTop = scroller.getBoundingClientRect().top;
+			const offsets = findAnswerElements(scroller).map(
+				(element) => element.getBoundingClientRect().top - scrollerTop - RESPONSE_TOP_MARGIN,
+			);
+			const remaining = distanceFromBottom(scroller);
+			const jump = pickResponseJump(offsets, remaining, direction);
+			if (jump.kind === "none") return;
+			if (jump.kind === "end") {
+				scrollTranscriptAsReader(scroller, pane, remaining + scroller.clientHeight, "PageDown");
+				return;
+			}
+			scrollTranscriptAsReader(scroller, pane, jump.delta, direction === "prev" ? "PageUp" : "PageDown");
+		},
+		[session],
+	);
+
+	const jumpPreviousResponse = useCallback(() => jumpResponse("prev"), [jumpResponse]);
+	const jumpNextResponse = useCallback(() => jumpResponse("next"), [jumpResponse]);
+
 	useCommand(ToggleTerminal, side === undefined ? undefined : toggleTerminal);
 	useCommand(FocusPrompt, openConversation === undefined ? undefined : jumpToChatPrompt);
+	useCommand(PreviousResponse, jumpPreviousResponse);
+	useCommand(NextResponse, jumpNextResponse);
 
 	// 1. Auto-focus chat prompt when focus lands on the transcript pane body (mirroring TerminalView's useFocusFromAround)
 	//    or on a plain click on non-interactive transcript space without selecting text.
@@ -212,7 +254,12 @@ export function KeyboardFlowController({ session, conversation }: SideCommandsPr
 			if (scroller === null) return;
 			event.preventDefault();
 			const direction = event.key === "PageUp" ? "up" : "down";
-			scroller.scrollBy({ top: pageScrollDelta(direction, scroller.clientHeight), behavior: "instant" });
+			scrollTranscriptAsReader(
+				scroller,
+				pane,
+				pageScrollDelta(direction, scroller.clientHeight),
+				event.key === "PageUp" ? "PageUp" : "PageDown",
+			);
 		};
 
 		document.addEventListener("keydown", onKeyDown, { capture: true });

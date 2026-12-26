@@ -3,7 +3,8 @@
 Improves keyboard-first navigation inside Pi Roam sessions:
 
 - **Always-focused chat prompt:** Whenever focus lands on the transcript pane (for example via pane-focus keys, closing a terminal/side pane, or clicking non-interactive space in the transcript without selecting text), focus automatically moves straight into the chat composer prompt. Drag-selecting text to copy and clicking links, buttons, or disclosures still work normally.
-- **PageUp / PageDown from the chat prompt:** Pressing `PageUp` or `PageDown` while typing in the chat prompt scrolls the transcript backlog directly without leaving the prompt (unless a suggestion/mention listbox is open).
+- **PageUp / PageDown from the chat prompt:** Pressing `PageUp` or `PageDown` while typing in the chat prompt scrolls the transcript backlog directly without leaving the prompt (unless a suggestion/mention listbox is open), notifying the list as a reader scroll so scrolling to the bottom re-engages follow-the-end mode and scrolling near the top loads earlier messages.
+- **Jump between responses (`pasky.keyboard-flow.previous-response`, `pasky.keyboard-flow.next-response`):** Steps up to the start of the previous assistant response, or down to the next response and back to the bottom (re-engaging follow mode).
 - **Smart single-terminal toggle (`pasky.keyboard-flow.toggle-terminal`):** Opens and focuses the session’s Terminals pane, automatically spawning a shell if no terminal exists yet; if focus is already inside the Terminals pane, jumps straight back to the chat prompt.
 - **Focus chat prompt (`pasky.keyboard-flow.focus-prompt`):** Jumps directly from any side pane back into the chat prompt.
 
@@ -11,6 +12,8 @@ Improves keyboard-first navigation inside Pi Roam sessions:
 
 ```jsonc
 {
-	"pasky.keyboard-flow.toggle-terminal": { "add": ["mod+e -"] }
+	"pasky.keyboard-flow.toggle-terminal": { "add": ["mod+e -"] },
+	"pasky.keyboard-flow.previous-response": { "add": ["mod+e p", "alt+pageUp"] },
+	"pasky.keyboard-flow.next-response": { "add": ["mod+e n", "alt+pageDown"] }
 }
 ```
