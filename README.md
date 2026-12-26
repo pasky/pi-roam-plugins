@@ -10,6 +10,7 @@ Personal plugins for [Pi Roam](https://pi.dev), organized as a single Chord mult
 | [`mono-prose`](plugins/mono-prose/README.md) | `pasky.mono-prose` | Renders transcript prose in Niphra Mono (`14.5px`, `1.5` line height) with dark-mode optical weights (`350`/`500`), Elanor Mint phosphor bold emphasis, muted `##` headings + hairline rule, and dark-mode font antialiasing | [![Mono prose screenshot](plugins/mono-prose/screenshot.png)](plugins/mono-prose/screenshot.png) |
 | [`session-summary`](plugins/session-summary/README.md) | `pasky.session-summary` | Dynamically maintains a concise one-line LLM-generated session summary as the session name (port of Pi CLI's `pi-session-summary`), with cheap model auto-detection, Cmd+K controls, and live settings | |
 | [`quick-project`](plugins/quick-project/README.md) | `pasky.quick-project` | Adds a `Cmd+K` **Quick new project…** command that creates and opens a project directly from a folder path, auto-named from the folder with your default settings | — |
+| [`auto-open-things`](plugins/auto-open-things/README.md) | `pasky.auto-open-things` | Automatically opens new HTML widgets, canvas boards, and markdown documents beside the chat on desktop when you view or switch back to a session | — |
 
 ## Install on a Pi
 

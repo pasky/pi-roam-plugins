@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "pasky.auto-open-things",
+	"version": "0.1.0",
+	"title": "Auto-open things",
+	"description": "Automatically opens new HTML widgets, canvas boards, and markdown documents beside the chat when you view or switch back to a session.",
+	"requires": ["pi.transcript"]
+}
