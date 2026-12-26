@@ -1,17 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { pageScrollDelta, terminalPaneState } from "../dom.ts";
+import { findTranscriptContainer, findTranscriptPaneBody, pageScrollDelta, terminalPaneState } from "../dom.ts";
 
-/** Minimal queryable stub for exercising `terminalPaneState` in plain Node tests. */
+/** Minimal queryable stub for exercising DOM helpers in plain Node tests. */
 function fakeNode(
 	map: Record<string, FakeNode | null>,
 	attrs: Record<string, string> = {},
 	disabled = false,
+	all: Record<string, FakeNode[]> = {},
 ): FakeNode {
 	return {
 		disabled,
 		getAttribute: (name: string) => (name in attrs ? attrs[name]! : null),
 		querySelector: (selector: string) => map[selector] ?? null,
+		querySelectorAll: (selector: string) => all[selector] ?? [],
+		closest: () => null,
 	};
 }
 
@@ -19,7 +22,18 @@ type FakeNode = {
 	readonly disabled: boolean;
 	getAttribute(name: string): string | null;
 	querySelector(selector: string): FakeNode | null;
+	querySelectorAll(selector: string): FakeNode[];
+	closest(selector: string): FakeNode | null;
 };
+
+test("findTranscriptPaneBody and findTranscriptContainer locate the coding frame transcript pane without data-transcript-session", () => {
+	const paneBody = fakeNode({});
+	const frame = fakeNode({ '[data-pane="transcript"][data-pane-body]': paneBody }, { "data-coding-session": "s1" });
+	const doc = fakeNode({}, {}, false, { "[data-coding-session]": [frame] }) as unknown as ParentNode;
+	assert.equal(findTranscriptPaneBody("s1", doc), paneBody as unknown as HTMLElement);
+	assert.equal(findTranscriptContainer("s1", doc), paneBody as unknown as HTMLElement);
+	assert.equal(findTranscriptPaneBody("other", doc), null);
+});
 
 test("pageScrollDelta scrolls 85% of viewport height with a 120px floor", () => {
 	assert.equal(pageScrollDelta("up", 800), -680);

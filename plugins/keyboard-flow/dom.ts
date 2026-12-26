@@ -27,24 +27,37 @@ export function findByDataAttr(root: ParentNode, attr: string, value: string): H
 	return null;
 }
 
-/** The session's transcript container (`[data-transcript-session=<session>]`). */
-export function findTranscriptSession(session: string, root: ParentNode): HTMLElement | null {
-	return findByDataAttr(root, "data-transcript-session", session);
-}
-
-/** The coding frame wrapping the session's panes, falling back to the transcript's pane grid ancestor. */
+/** The coding frame wrapping the session's panes, falling back to a standalone transcript container. */
 export function findSessionFrame(session: string, root: ParentNode): HTMLElement | null {
 	const frame = findByDataAttr(root, "data-coding-session", session);
 	if (frame !== null) return frame;
-	const transcript = findTranscriptSession(session, root);
+	const transcript = findByDataAttr(root, "data-transcript-session", session);
 	if (transcript === null) return null;
-	return transcript.closest<HTMLElement>("[data-coding-area]") ?? transcript.parentElement;
+	return transcript.closest<HTMLElement>("[data-coding-area]") ?? transcript;
 }
 
 /** The transcript pane's focusable `[data-pane-body]` element for `session`, if mounted in a pane layout. */
 export function findTranscriptPaneBody(session: string, root: ParentNode): HTMLElement | null {
-	const transcript = findTranscriptSession(session, root);
+	const frame = findByDataAttr(root, "data-coding-session", session);
+	if (frame !== null) {
+		const body = frame.querySelector<HTMLElement>('[data-pane="transcript"][data-pane-body]');
+		if (body !== null) return body;
+	}
+	const transcript = findByDataAttr(root, "data-transcript-session", session);
 	return transcript?.closest<HTMLElement>('[data-pane="transcript"][data-pane-body]') ?? null;
+}
+
+/** The container holding the session's main transcript and composer across desktop, narrow, and standalone hosts. */
+export function findTranscriptContainer(session: string, root: ParentNode): HTMLElement | null {
+	const paneBody = findTranscriptPaneBody(session, root);
+	if (paneBody !== null) return paneBody;
+	const frame = findByDataAttr(root, "data-coding-session", session);
+	if (frame !== null) {
+		const narrowView = frame.querySelector<HTMLElement>('[data-coding-view="transcript"]');
+		if (narrowView !== null) return narrowView;
+		return frame;
+	}
+	return findByDataAttr(root, "data-transcript-session", session);
 }
 
 /** Finds the focusable chat prompt input inside `scope` (a transcript pane or session container). */

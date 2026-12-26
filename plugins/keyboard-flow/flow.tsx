@@ -10,9 +10,9 @@ import { FocusPrompt, ToggleTerminal } from "./commands.ts";
 import {
 	findPromptInput,
 	findSessionFrame,
+	findTranscriptContainer,
 	findTranscriptPaneBody,
 	findTranscriptScroller,
-	findTranscriptSession,
 	isAutocompleteOpen,
 	isFocusInTerminalsPane,
 	isInteractiveTarget,
@@ -56,7 +56,7 @@ export function KeyboardFlowController({ session, conversation }: SideCommandsPr
 	useEffect(() => cancelSettle, [cancelSettle]);
 
 	const focusChatPrompt = useCallback(() => {
-		const transcript = findTranscriptSession(session, document);
+		const transcript = findTranscriptContainer(session, document);
 		if (transcript === null) return false;
 		const prompt = findPromptInput(transcript);
 		if (prompt === null) return false;
@@ -199,12 +199,16 @@ export function KeyboardFlowController({ session, conversation }: SideCommandsPr
 			if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
 			if (event.key !== "PageUp" && event.key !== "PageDown") return;
 			if (!(event.target instanceof Element)) return;
-			const transcript = findTranscriptSession(session, document);
-			if (transcript === null || !transcript.contains(event.target)) return;
+			const frame = findSessionFrame(session, document);
+			if (frame === null || !frame.contains(event.target)) return;
 			if (event.target.closest("[data-composer-field]") === null) return;
 			if (isAutocompleteOpen(event.target, document)) return;
 
-			const scroller = findTranscriptScroller(transcript);
+			const pane =
+				event.target.closest<HTMLElement>("[data-pane-body], [data-coding-view], [data-transcript-session]") ??
+				findTranscriptContainer(session, document);
+			if (pane === null) return;
+			const scroller = findTranscriptScroller(pane);
 			if (scroller === null) return;
 			event.preventDefault();
 			const direction = event.key === "PageUp" ? "up" : "down";
