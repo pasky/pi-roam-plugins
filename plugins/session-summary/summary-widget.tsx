@@ -1,10 +1,11 @@
-// Session-scoped Cmd+K commands (Update session summary, Reset session summary, Session summary status…) and optional
-// compact below-composer status bar (mirroring Pi CLI's belowEditor widget).
+// Session-scoped Cmd+K commands (Update session summary, Reset session summary, Session summary status…) and a dimmed
+// Pi-CLI-style summary line placed on the left side above the chat box (in the dock row opposite Share / Add people).
 
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import {
 	AutoAwesomeIcon,
 	type Command,
+	createPortal,
 	ErrorLine,
 	InfoIcon,
 	RefreshIcon,
@@ -17,11 +18,12 @@ import {
 import { CommandGroup, CommandItem } from "@earendil-works/pi-roam/v1/web/commands";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
+import { useLayoutEffect, useRef, useState } from "react";
 import { EMPTY_SUMMARY_STATUS, SessionSummaryControl, SessionSummaryState, ShowSummaryWidget } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { sessionSummaryPlugin } from "./plugin.ts";
 import { formatUsd } from "./summarize.ts";
-import styles from "./summary-widget.module.css";
+import "./summary-widget.css";
 
 /** Force an immediate summary update for the current session, bypassing debounce. */
 export const UpdateSummaryCommand: Command = {
@@ -53,6 +55,58 @@ export function SummaryComposerPart({ where }: ComposerButtonProps) {
 	return <SessionSummaryBridge session={where.session} />;
 }
 
+/**
+ * Finds the Coding app's dock row (`dockLine`, right above `[data-composer]` inside `[data-main-foot]`) and creates a
+ * dedicated mount element inside it so the summary sits on the left side opposite Share / Add people.
+ */
+function useDockSummarySlot(anchorRef: React.RefObject<HTMLSpanElement | null>): HTMLDivElement | null {
+	const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+
+	useLayoutEffect(() => {
+		const anchor = anchorRef.current;
+		const dock = anchor?.closest("[data-main-foot]");
+		if (dock === null || dock === undefined) return;
+
+		let mount: HTMLDivElement | null = null;
+
+		const attach = (): boolean => {
+			if (mount?.isConnected) return true;
+			const first = dock.firstElementChild;
+			if (first === null || first.hasAttribute("data-composer")) return false;
+			const created = document.createElement("div");
+			created.setAttribute("data-pasky-summary-slot", "");
+			// Insert right after `.dockStart` (SubagentsBar wrapper) so SubagentsBar stays far-left when present and
+			// the summary takes the remaining left space opposite Share / Add people.
+			const after = first.firstElementChild;
+			if (after !== null && !after.hasAttribute("data-coding-here")) {
+				after.insertAdjacentElement("afterend", created);
+			} else {
+				first.prepend(created);
+			}
+			mount = created;
+			setSlot(created);
+			return true;
+		};
+
+		let observer: MutationObserver | undefined;
+		if (!attach()) {
+			observer = new MutationObserver(() => {
+				if (attach()) observer?.disconnect();
+			});
+			observer.observe(dock, { childList: true });
+		}
+
+		return () => {
+			observer?.disconnect();
+			mount?.remove();
+			mount = null;
+			setSlot(null);
+		};
+	}, [anchorRef]);
+
+	return slot;
+}
+
 function SessionSummaryBridge({ session }: { readonly session: SessionId }) {
 	const { t } = useMessages(messages);
 	const [showWidget] = usePreference(ShowSummaryWidget);
@@ -62,6 +116,9 @@ function SessionSummaryBridge({ session }: { readonly session: SessionId }) {
 	const action = useAction(control);
 	const canSend = control?.can.send;
 
+	const anchorRef = useRef<HTMLSpanElement | null>(null);
+	const dockSlot = useDockSummarySlot(anchorRef);
+
 	const runUpdate =
 		canSend === undefined ? undefined : () => action.run((ctx) => canSend.update({ force: true }, ctx));
 	const runReset = canSend === undefined ? undefined : () => action.run((ctx) => canSend.reset({}, ctx));
@@ -69,8 +126,6 @@ function SessionSummaryBridge({ session }: { readonly session: SessionId }) {
 	useCommand(UpdateSummaryCommand, runUpdate);
 	useCommand(ResetSummaryCommand, runReset);
 	useCommand(SummaryStatusCommand, () => ({ page: <SummaryStatusPage session={session} /> }));
-
-	if (showWidget !== "on") return null;
 
 	const status = stateHold.kind === "ready" ? stateHold.held.data.status : EMPTY_SUMMARY_STATUS;
 	const pending = control?.data.pending ?? false;
@@ -92,24 +147,35 @@ function SessionSummaryBridge({ session }: { readonly session: SessionId }) {
 				? status.turnsSinceSummary === 1
 					? t("widgetNewTurn")
 					: t("widgetNewTurns", status.turnsSinceSummary)
-				: model !== ""
-					? t("widgetWaiting", model)
-					: "";
+				: "";
 
-	if (badge === undefined && body === "" && err === "") return null;
+	const visible = showWidget === "on" && (badge !== undefined || body !== "" || err !== "");
+	const tooltipParts = [
+		status.summary !== "" ? status.summary : undefined,
+		model !== "" ? `${t("modelLabel")}: ${model}` : undefined,
+		t("widgetTooltip"),
+	].filter(Boolean);
 
-	return (
+	const bar = visible ? (
 		<button
-			className={styles.bar}
+			className="pasky-summary-bar"
+			data-pasky-summary-bar=""
 			disabled={pending || runUpdate === undefined}
 			onClick={() => void runUpdate?.()}
-			title={t("widgetTooltip")}
+			title={tooltipParts.join(" — ")}
 			type="button"
 		>
-			{badge === undefined ? null : <span className={styles.badge}>{badge}</span>}
-			{body === "" ? null : <span className={styles.text}>{body}</span>}
-			{err === "" ? null : <span className={styles.error}>[{t("widgetErrorPrefix", err)}]</span>}
+			{badge === undefined ? null : <span className="pasky-summary-badge">{badge}</span>}
+			{body === "" ? null : <span className="pasky-summary-text">{body}</span>}
+			{err === "" ? null : <span className="pasky-summary-error">[{t("widgetErrorPrefix", err)}]</span>}
 		</button>
+	) : null;
+
+	return (
+		<>
+			<span aria-hidden="true" ref={anchorRef} style={{ display: "none" }} />
+			{dockSlot !== null ? (bar === null ? null : createPortal(bar, dockSlot)) : bar}
+		</>
 	);
 }
 

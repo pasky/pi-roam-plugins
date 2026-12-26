@@ -42,7 +42,7 @@ test("contract defaults match Pi CLI defaults with manual-rename protection", ()
 	assert.equal(DEFAULT_SUMMARY_SETTINGS.respectManualRename, true);
 	assert.equal(EMPTY_SUMMARY_STATUS.llmCalls, 0);
 	assert.equal(ShowSummaryWidget.name, "pasky.session-summary.show-widget");
-	assert.equal(ShowSummaryWidget.default, "off");
+	assert.equal(ShowSummaryWidget.default, "on");
 });
 
 test("selectSummaryCandidates prefers openai-codex/gpt-5.6-luna and skips codex for generic models", () => {

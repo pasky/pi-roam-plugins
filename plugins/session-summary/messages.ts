@@ -34,8 +34,8 @@ const en = {
 	// Preferences & settings section
 	prefGroup: "Session summary",
 	sectionTitle: "Session summary",
-	showWidgetTitle: "Summary bar below composer",
-	showWidgetHint: "Shows the current summary, turns since last update, and any errors under the composer.",
+	showWidgetTitle: "Summary bar above composer",
+	showWidgetHint: "Shows the dimmed session summary on the left above the chat box, across from Add people.",
 	prefOff: "Off",
 	prefOn: "On",
 

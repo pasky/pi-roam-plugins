@@ -1,0 +1,91 @@
+/* Dimmed session summary line placed in the Coding app's dock row above the composer (left side, opposite Share / Add people). */
+
+[data-pasky-summary-slot] {
+	display: flex;
+	align-items: center;
+	flex: 1 1 8rem;
+	min-inline-size: 0;
+	pointer-events: auto;
+	margin-inline-start: calc(-1 * var(--transcript-composer-hang-inset, 0px));
+}
+
+[data-pasky-summary-slot]:empty {
+	display: none;
+}
+
+/* When SubagentsBar is also visible in the same row, let it size to its chip and keep normal flex gap before the summary. */
+[data-main-foot] > :has(> [data-pasky-summary-slot]:not(:empty)) > :has([data-subagents-bar]) {
+	flex: 0 1 auto;
+	margin-inline-end: 0;
+}
+
+[data-main-foot] > :has([data-subagents-bar]) > [data-pasky-summary-slot] {
+	margin-inline-start: 0;
+}
+
+/* Ensure the dock row remains visible and floating over the transcript edge even without Share or Subagents. */
+[data-main-foot] > div:has(> [data-pasky-summary-slot]:not(:empty)) {
+	display: flex;
+	position: absolute;
+	inset-block-end: calc(100% + var(--semantic-dimension-space-gap-small));
+	inset-inline: 0;
+	z-index: 3;
+	isolation: isolate;
+}
+
+.pasky-summary-bar {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small, 0.35rem);
+	max-inline-size: 100%;
+	min-inline-size: 0;
+	min-block-size: var(--semantic-dimension-size-small, 1.75rem);
+	padding-inline: var(--semantic-dimension-space-padding-x-small, 0.4rem);
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small, 6px);
+	background: transparent;
+	color: var(--semantic-color-text-secondary, currentColor);
+	font: var(--semantic-typography-ui-secondary, 0.8125rem / 1.35 inherit);
+	letter-spacing: var(--semantic-typography-ui-secondary-letter-spacing, normal);
+	text-align: start;
+	cursor: pointer;
+	opacity: 0.72;
+	transition:
+		opacity var(--semantic-transition-feedback, 120ms ease),
+		color var(--semantic-transition-feedback, 120ms ease),
+		background-color var(--semantic-transition-feedback, 120ms ease);
+}
+
+@media (hover: hover) {
+	.pasky-summary-bar:hover:not(:disabled) {
+		opacity: 1;
+		color: var(--semantic-color-text-primary, currentColor);
+		background: var(--semantic-color-background-fill-ghost-neutral-hover, rgba(128, 128, 128, 0.1));
+	}
+}
+
+.pasky-summary-bar:disabled {
+	cursor: default;
+	opacity: 0.6;
+}
+
+.pasky-summary-badge {
+	flex: none;
+	font-variant-numeric: tabular-nums;
+	opacity: 0.85;
+	white-space: nowrap;
+}
+
+.pasky-summary-text {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.pasky-summary-error {
+	flex: 0 1 auto;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--semantic-color-text-negative, #e06c75);
+}

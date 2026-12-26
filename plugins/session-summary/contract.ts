@@ -170,9 +170,9 @@ export const SessionSummaryControl = sessionSummaryPlugin.remote("control", {
 /** On/off toggle for the below-composer status widget. */
 export type ToggleMode = "off" | "on";
 
-/** Per-person preference: whether to show the compact summary status bar below the composer. */
+/** Per-person preference: whether to show the dimmed summary bar on the left above the composer. */
 export const ShowSummaryWidget = sessionSummaryPlugin.preference<ToggleMode>("show-widget", {
 	version: 1,
 	schema: oneOf("off", "on"),
-	default: "off",
+	default: "on",
 });

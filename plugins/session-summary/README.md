@@ -28,4 +28,4 @@ Dynamically maintains a concise one-line LLM-generated summary for each session 
 ## Settings
 
 - **Settings → Your preferences → Session summary**: enable/disable automatic summaries, toggle manual-rename protection, pin an explicit provider/model (or leave blank for auto-detect), and tune debounce interval, re-summarize threshold, and max tokens.
-- **Settings → Preferences → Session summary → Summary bar below composer**: optionally display a compact one-line status strip below the composer (off by default).
+- **Settings → Preferences → Session summary → Summary bar above composer**: shows the dimmed session summary on the left side above the chat box, across from Add people (on by default).
