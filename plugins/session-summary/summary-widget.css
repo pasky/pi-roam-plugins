@@ -33,6 +33,7 @@
 	isolation: isolate;
 }
 
+/* Solid canvas fill (matching Share / Add people) so scrolled transcript text never shows through behind the summary. */
 .pasky-summary-bar {
 	display: inline-flex;
 	align-items: center;
@@ -40,46 +41,34 @@
 	max-inline-size: 100%;
 	min-inline-size: 0;
 	min-block-size: var(--semantic-dimension-size-small, 1.75rem);
-	padding-inline: var(--semantic-dimension-space-padding-x-small, 0.4rem);
+	padding-inline: var(--semantic-dimension-space-padding-small, 0.5rem);
 	border: 0;
-	border-radius: var(--semantic-dimension-radius-small, 6px);
-	background: transparent;
+	border-radius: calc(1.3 * var(--semantic-dimension-radius-small, 6px));
+	background: var(--semantic-color-background-canvas);
 	color: var(--semantic-color-text-secondary, currentColor);
 	font: var(--semantic-typography-ui-secondary, 0.8125rem / 1.35 inherit);
 	letter-spacing: var(--semantic-typography-ui-secondary-letter-spacing, normal);
 	text-align: start;
 	cursor: pointer;
-	opacity: 0.72;
 	transition:
-		opacity var(--semantic-transition-feedback, 120ms ease),
 		color var(--semantic-transition-feedback, 120ms ease),
 		background-color var(--semantic-transition-feedback, 120ms ease);
-}
-
-@media (hover: hover) {
-	.pasky-summary-bar:hover:not(:disabled) {
-		opacity: 1;
-		color: var(--semantic-color-text-primary, currentColor);
-		background: var(--semantic-color-background-fill-ghost-neutral-hover, rgba(128, 128, 128, 0.1));
-	}
-}
-
-.pasky-summary-bar:disabled {
-	cursor: default;
-	opacity: 0.6;
 }
 
 .pasky-summary-badge {
 	flex: none;
 	font-variant-numeric: tabular-nums;
-	opacity: 0.85;
+	opacity: 0.65;
 	white-space: nowrap;
+	transition: opacity var(--semantic-transition-feedback, 120ms ease);
 }
 
 .pasky-summary-text {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+	opacity: 0.72;
+	transition: opacity var(--semantic-transition-feedback, 120ms ease);
 }
 
 .pasky-summary-error {
@@ -88,4 +77,29 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	color: var(--semantic-color-text-negative, #e06c75);
+}
+
+.pasky-summary-bar:disabled {
+	cursor: default;
+}
+
+.pasky-summary-bar:disabled .pasky-summary-text,
+.pasky-summary-bar:disabled .pasky-summary-badge {
+	opacity: 0.55;
+}
+
+@media (hover: hover) {
+	.pasky-summary-bar:hover:not(:disabled) {
+		color: var(--semantic-color-text-primary, currentColor);
+		background:
+			linear-gradient(
+				var(--semantic-color-background-fill-ghost-neutral-hover),
+				var(--semantic-color-background-fill-ghost-neutral-hover)
+			), var(--semantic-color-background-canvas);
+	}
+
+	.pasky-summary-bar:hover:not(:disabled) .pasky-summary-text,
+	.pasky-summary-bar:hover:not(:disabled) .pasky-summary-badge {
+		opacity: 1;
+	}
 }
