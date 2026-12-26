@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "pasky.quick-project",
+	"version": "0.1.0",
+	"title": "Quick new project",
+	"description": "Adds a Cmd+K command (Quick new project…) to create a project straight from a folder path, auto-named from the folder with your default settings.",
+	"requires": ["pi.coding", "pi.commands", "pi.environments", "pi.files", "pi.mentions", "pi.sessions"]
+}
