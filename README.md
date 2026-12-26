@@ -7,6 +7,7 @@ Personal plugins for [Pi Roam](https://pi.dev), organized as a single Chord mult
 | Plugin | ID | What it does | Screenshot |
 | --- | --- | --- | --- |
 | [`inline-calls`](plugins/inline-calls/README.md) | `pasky.inline-calls` | Shows pi-CLI-style inline previews for `bash`, `codemode`, `edit` (with intra-line word-level diff highlights), and `write` calls right in the transcript, plus smooth full-height streaming thoughts | [![Inline tool calls screenshot](plugins/inline-calls/screenshot.png)](plugins/inline-calls/screenshot.png) |
+| [`mono-prose`](plugins/mono-prose/README.md) | `pasky.mono-prose` | Renders transcript prose in Niphra Mono (`14.5px`, `1.5` line height) with dark-mode optical weights (`350`/`500`), Elanor Mint phosphor bold emphasis, muted `##` headings + hairline rule, and dark-mode font antialiasing | [![Mono prose screenshot](plugins/mono-prose/screenshot.png)](plugins/mono-prose/screenshot.png) |
 
 ## Install on a Pi
 

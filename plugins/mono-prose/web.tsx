@@ -1,0 +1,57 @@
+// Web facet: applies mono transcript prose styling, preference rows in Settings → Transcript, and a toggle command.
+
+import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
+import { command, pageHold } from "@earendil-works/pi-roam/v1/web";
+import { preferenceView } from "@earendil-works/pi-roam/v1/web/preferences";
+import { MonoAntialiased, MonoDarkCanvas, MonoHeadingStyle, MonoPhosphorGlow, MonoProseEnabled } from "./contract.ts";
+import { MonoProseHold, ToggleMonoProse } from "./hold.tsx";
+import { messages } from "./messages.ts";
+import "./mono-prose.css";
+import {
+	MonoAntialiasedPicker,
+	MonoDarkCanvasPicker,
+	MonoHeadingStylePicker,
+	MonoPhosphorGlowPicker,
+	MonoProseEnabledPicker,
+} from "./pickers.tsx";
+
+export default defineFacet((_host, self) => {
+	pageHold(self, MonoProseHold);
+	command(self, ToggleMonoProse);
+	preferenceView(self, {
+		preference: MonoProseEnabled,
+		title: messages.message("enabledTitle"),
+		group: messages.message("prefGroup"),
+		description: messages.message("enabledHint"),
+		component: MonoProseEnabledPicker,
+	});
+	preferenceView(self, {
+		preference: MonoHeadingStyle,
+		title: messages.message("headingsTitle"),
+		group: messages.message("prefGroup"),
+		description: messages.message("headingsHint"),
+		component: MonoHeadingStylePicker,
+	});
+	preferenceView(self, {
+		preference: MonoPhosphorGlow,
+		title: messages.message("glowTitle"),
+		group: messages.message("prefGroup"),
+		description: messages.message("glowHint"),
+		component: MonoPhosphorGlowPicker,
+	});
+	preferenceView(self, {
+		preference: MonoDarkCanvas,
+		title: messages.message("canvasTitle"),
+		group: messages.message("prefGroup"),
+		description: messages.message("canvasHint"),
+		component: MonoDarkCanvasPicker,
+	});
+	preferenceView(self, {
+		preference: MonoAntialiased,
+		title: messages.message("aaTitle"),
+		group: messages.message("prefGroup"),
+		description: messages.message("aaHint"),
+		component: MonoAntialiasedPicker,
+	});
+	self.contribute(Translations, messages.translations);
+});

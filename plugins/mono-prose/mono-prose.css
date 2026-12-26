@@ -1,0 +1,190 @@
+/*
+ * Unlayered transcript prose overrides for `pasky.mono-prose`:
+ * - Keeps UI chrome in Niphra Sans; switches transcript markdown (`[data-transcript-markdown]`) to Niphra Mono
+ *   at 14.5px (0.90625rem, scaling cleanly with Cmd +/-) and 1.5 line height.
+ * - In dark mode, compensates for halation with 350 body weight at oklch(84%), 500 bold in Elanor Mint
+ *   with an optional subtle phosphor micro-glow, muted `##` heading prefixes + hairline rule, and an optional
+ *   deeper oklch(18%) canvas / oklch(16%) surface.
+ */
+
+/* Base typography (light and dark): Niphra Mono prose only. */
+:root[data-pasky-mono-prose="on"] [data-transcript-markdown] {
+	--semantic-typography-prose-primary-font-family: var(--semantic-font-family-code);
+	--semantic-typography-prose-secondary-font-family: var(--semantic-font-family-code);
+	--semantic-typography-prose-primary-font-size: 0.90625rem;
+	--semantic-typography-prose-primary-line-height: 1.5;
+	--semantic-typography-prose-secondary-font-size: 0.8125rem;
+	--semantic-typography-prose-secondary-line-height: 1.45;
+	--pasky-mono-heading-color: var(--semantic-color-text-primary);
+	--pasky-mono-hash-color: var(--semantic-color-text-secondary);
+	--pasky-mono-rule-color: var(--semantic-color-border-secondary);
+}
+
+/* Explicit dark mode. */
+:root[data-color-scheme="dark"][data-pasky-mono-aa="on"] {
+	-webkit-font-smoothing: antialiased;
+	-moz-osx-font-smoothing: grayscale;
+}
+
+:root[data-color-scheme="dark"][data-pasky-mono-prose="on"][data-pasky-mono-canvas="on"] {
+	--semantic-color-background-canvas: oklch(18% 0 0);
+	--semantic-color-background-surface: oklch(16% 0 0);
+}
+
+:root[data-color-scheme="dark"][data-pasky-mono-prose="on"] [data-transcript-markdown] {
+	--semantic-typography-prose-primary-font-weight: 350;
+	--semantic-typography-prose-secondary-font-weight: 350;
+	--semantic-font-weight-emphasis: 500;
+	--semantic-color-text-primary: oklch(84% 0 0);
+	--pasky-mono-bold-color: oklch(88% 0.075 158.68);
+	--pasky-mono-heading-color: oklch(95% 0 0);
+	--pasky-mono-hash-color: oklch(48% 0 0);
+	--pasky-mono-rule-color: oklch(27% 0 0);
+}
+
+:root[data-color-scheme="dark"][data-pasky-mono-prose="on"]
+	[data-transcript-markdown]
+	strong:not([data-text-context="ui"] *) {
+	font-weight: 500;
+	color: var(--pasky-mono-bold-color);
+}
+
+:root[data-color-scheme="dark"][data-pasky-mono-prose="on"][data-pasky-mono-glow="on"]
+	[data-transcript-markdown]
+	strong:not([data-text-context="ui"] *) {
+	text-shadow:
+		0 0 9px color-mix(in oklch, var(--pasky-mono-bold-color) 45%, transparent),
+		0 0 2px color-mix(in oklch, var(--pasky-mono-bold-color) 35%, transparent);
+}
+
+/* System dark mode (when no explicit data-color-scheme attribute is set). */
+@media (prefers-color-scheme: dark) {
+	:root:not([data-color-scheme])[data-pasky-mono-aa="on"] {
+		-webkit-font-smoothing: antialiased;
+		-moz-osx-font-smoothing: grayscale;
+	}
+
+	:root:not([data-color-scheme])[data-pasky-mono-prose="on"][data-pasky-mono-canvas="on"] {
+		--semantic-color-background-canvas: oklch(18% 0 0);
+		--semantic-color-background-surface: oklch(16% 0 0);
+	}
+
+	:root:not([data-color-scheme])[data-pasky-mono-prose="on"] [data-transcript-markdown] {
+		--semantic-typography-prose-primary-font-weight: 350;
+		--semantic-typography-prose-secondary-font-weight: 350;
+		--semantic-font-weight-emphasis: 500;
+		--semantic-color-text-primary: oklch(84% 0 0);
+		--pasky-mono-bold-color: oklch(88% 0.075 158.68);
+		--pasky-mono-heading-color: oklch(95% 0 0);
+		--pasky-mono-hash-color: oklch(48% 0 0);
+		--pasky-mono-rule-color: oklch(27% 0 0);
+	}
+
+	:root:not([data-color-scheme])[data-pasky-mono-prose="on"]
+		[data-transcript-markdown]
+		strong:not([data-text-context="ui"] *) {
+		font-weight: 500;
+		color: var(--pasky-mono-bold-color);
+	}
+
+	:root:not([data-color-scheme])[data-pasky-mono-prose="on"][data-pasky-mono-glow="on"]
+		[data-transcript-markdown]
+		strong:not([data-text-context="ui"] *) {
+		text-shadow:
+			0 0 9px color-mix(in oklch, var(--pasky-mono-bold-color) 45%, transparent),
+			0 0 2px color-mix(in oklch, var(--pasky-mono-bold-color) 35%, transparent);
+	}
+}
+
+/* Headings inside transcript prose: compact mono scale instead of oversized app headings.
+ * Note: Pi Roam's AnswerHeading shifts markdown depths down by one level (`#` -> h2, `##` -> h3, `###` -> h4...). */
+:root[data-pasky-mono-prose="on"]
+	[data-transcript-markdown]
+	:is(h1, h2, h3, h4, h5, h6):not([data-text-context="ui"] *) {
+	font-family: var(--semantic-font-family-code);
+	font-weight: var(--semantic-font-weight-emphasis);
+	line-height: 1.35;
+	letter-spacing: 0;
+	color: var(--pasky-mono-heading-color);
+}
+
+:root[data-pasky-mono-prose="on"] [data-transcript-markdown] :is(h1, h2):not([data-text-context="ui"] *) {
+	font-size: 1.12em;
+}
+
+:root[data-pasky-mono-prose="on"] [data-transcript-markdown] h3:not([data-text-context="ui"] *) {
+	font-size: 1.06em;
+}
+
+:root[data-pasky-mono-prose="on"] [data-transcript-markdown] h4:not([data-text-context="ui"] *) {
+	font-size: 1em;
+}
+
+:root[data-pasky-mono-prose="on"] [data-transcript-markdown] :is(h5, h6):not([data-text-context="ui"] *) {
+	font-size: 0.96em;
+}
+
+/* Muted # / ## / ### prefixes (`muted-hash` and `muted-hash-rule`). */
+:root[data-pasky-mono-prose="on"]:is(
+		[data-pasky-mono-headings="muted-hash"],
+		[data-pasky-mono-headings="muted-hash-rule"]
+	)
+	[data-transcript-markdown]
+	:is(h1, h2, h3, h4, h5, h6):not([data-text-context="ui"] *)::before {
+	color: var(--pasky-mono-hash-color);
+	font-weight: 400;
+	text-shadow: none;
+}
+
+:root[data-pasky-mono-prose="on"]:is(
+		[data-pasky-mono-headings="muted-hash"],
+		[data-pasky-mono-headings="muted-hash-rule"]
+	)
+	[data-transcript-markdown]
+	:is(h1, h2):not([data-text-context="ui"] *)::before {
+	content: "# ";
+}
+
+:root[data-pasky-mono-prose="on"]:is(
+		[data-pasky-mono-headings="muted-hash"],
+		[data-pasky-mono-headings="muted-hash-rule"]
+	)
+	[data-transcript-markdown]
+	h3:not([data-text-context="ui"] *)::before {
+	content: "## ";
+}
+
+:root[data-pasky-mono-prose="on"]:is(
+		[data-pasky-mono-headings="muted-hash"],
+		[data-pasky-mono-headings="muted-hash-rule"]
+	)
+	[data-transcript-markdown]
+	h4:not([data-text-context="ui"] *)::before {
+	content: "### ";
+}
+
+:root[data-pasky-mono-prose="on"]:is(
+		[data-pasky-mono-headings="muted-hash"],
+		[data-pasky-mono-headings="muted-hash-rule"]
+	)
+	[data-transcript-markdown]
+	h5:not([data-text-context="ui"] *)::before {
+	content: "#### ";
+}
+
+:root[data-pasky-mono-prose="on"]:is(
+		[data-pasky-mono-headings="muted-hash"],
+		[data-pasky-mono-headings="muted-hash-rule"]
+	)
+	[data-transcript-markdown]
+	h6:not([data-text-context="ui"] *)::before {
+	content: "##### ";
+}
+
+/* Hairline section rule under top-level (`#` / `##`) headings in `muted-hash-rule` mode. */
+:root[data-pasky-mono-prose="on"][data-pasky-mono-headings="muted-hash-rule"]
+	[data-transcript-markdown]
+	:is(h1, h2, h3):not([data-text-context="ui"] *) {
+	padding-block-end: 0.3em;
+	border-block-end: 1px solid var(--pasky-mono-rule-color);
+}

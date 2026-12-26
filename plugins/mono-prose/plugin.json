@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "pasky.mono-prose",
+	"version": "0.1.0",
+	"title": "Mono prose",
+	"description": "Renders transcript prose in Niphra Mono with dark-mode optical tuning, mint phosphor bold emphasis, and muted ## heading prefixes.",
+	"requires": ["pi.transcript", "pi.preferences", "pi.commands"]
+}

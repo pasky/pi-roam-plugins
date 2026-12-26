@@ -1,0 +1,96 @@
+// Preference controls in Settings → Transcript for mono prose, heading style, phosphor glow, and dark canvas.
+
+import { useMessages } from "@earendil-works/pi-roam/v1/web";
+import {
+	PreferenceChoice,
+	type PreferenceControlProps,
+	usePreference,
+} from "@earendil-works/pi-roam/v1/web/preferences";
+import {
+	type HeadingStyle,
+	MonoAntialiased,
+	MonoDarkCanvas,
+	MonoHeadingStyle,
+	MonoPhosphorGlow,
+	MonoProseEnabled,
+	type ToggleMode,
+} from "./contract.ts";
+import { messages } from "./messages.ts";
+
+const TOGGLE_VALUES: readonly ToggleMode[] = ["on", "off"];
+const HEADING_VALUES: readonly HeadingStyle[] = ["muted-hash-rule", "muted-hash", "clean"];
+
+export function MonoProseEnabledPicker(named: PreferenceControlProps) {
+	const [value, set] = usePreference(MonoProseEnabled);
+	const { t } = useMessages(messages);
+	return (
+		<PreferenceChoice
+			data={{ "data-preference-choice": MonoProseEnabled.name }}
+			onPick={set}
+			options={TOGGLE_VALUES.map((mode) => ({ value: mode, label: t(mode) }))}
+			value={value}
+			{...named}
+		/>
+	);
+}
+
+export function MonoHeadingStylePicker(named: PreferenceControlProps) {
+	const [value, set] = usePreference(MonoHeadingStyle);
+	const { t } = useMessages(messages);
+	const labels: Record<HeadingStyle, string> = {
+		"muted-hash-rule": t("headingMutedHashRule"),
+		"muted-hash": t("headingMutedHash"),
+		clean: t("headingClean"),
+	};
+	return (
+		<PreferenceChoice
+			data={{ "data-preference-choice": MonoHeadingStyle.name }}
+			onPick={set}
+			options={HEADING_VALUES.map((style) => ({ value: style, label: labels[style] }))}
+			value={value}
+			{...named}
+		/>
+	);
+}
+
+export function MonoPhosphorGlowPicker(named: PreferenceControlProps) {
+	const [value, set] = usePreference(MonoPhosphorGlow);
+	const { t } = useMessages(messages);
+	return (
+		<PreferenceChoice
+			data={{ "data-preference-choice": MonoPhosphorGlow.name }}
+			onPick={set}
+			options={TOGGLE_VALUES.map((mode) => ({ value: mode, label: t(mode) }))}
+			value={value}
+			{...named}
+		/>
+	);
+}
+
+export function MonoDarkCanvasPicker(named: PreferenceControlProps) {
+	const [value, set] = usePreference(MonoDarkCanvas);
+	const { t } = useMessages(messages);
+	return (
+		<PreferenceChoice
+			data={{ "data-preference-choice": MonoDarkCanvas.name }}
+			onPick={set}
+			options={TOGGLE_VALUES.map((mode) => ({ value: mode, label: t(mode) }))}
+			value={value}
+			{...named}
+		/>
+	);
+}
+
+export function MonoAntialiasedPicker(named: PreferenceControlProps) {
+	const [value, set] = usePreference(MonoAntialiased);
+	const { t } = useMessages(messages);
+	return (
+		<PreferenceChoice
+			data={{ "data-preference-choice": MonoAntialiased.name }}
+			onPick={set}
+			options={TOGGLE_VALUES.map((mode) => ({ value: mode, label: t(mode) }))}
+			value={value}
+			{...named}
+		/>
+	);
+}

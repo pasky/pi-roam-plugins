@@ -3,7 +3,8 @@
 	"version": "0.4.0",
 	"repository": "github:pasky/pi-roam-plugins",
 	"exports": {
-		"./inline-calls/contract": "./plugins/inline-calls/contract.ts"
+		"./inline-calls/contract": "./plugins/inline-calls/contract.ts",
+		"./mono-prose/contract": "./plugins/mono-prose/contract.ts"
 	},
 	"private": true,
 	"description": "Personal plugins for Pi Roam.",
