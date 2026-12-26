@@ -55,7 +55,7 @@ test("findAnswerElements measures the enclosing [data-row-key] wrapper so conten
 		closest: (sel: string) => (sel === "[data-row-key]" ? rowNewer : null),
 	};
 	const scroller = {
-		querySelectorAll: (sel: string) => (sel === '[data-transcript-answer="final"]' ? [answerNewer, answerOlder] : []),
+		querySelectorAll: (sel: string) => (sel === '[data-transcript-answer="final"]' ? [answerOlder, answerNewer] : []),
 	} as unknown as ParentNode;
 	assert.deepEqual(findAnswerElements(scroller), [rowOlder, rowNewer]);
 });

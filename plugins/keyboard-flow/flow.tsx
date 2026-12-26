@@ -34,6 +34,12 @@ export const KeyboardFlowPart = keyboardFlowWeb.sidePart<undefined>("flow");
 /** Maximum time to wait for a newly opened/spawned Terminals pane to mount and settle. */
 const TERMINAL_SETTLE_TIMEOUT_MS = 4000;
 
+/** Maximum animation frames to steer onto a jumped-to response while PlainList lays out rows above/around it. */
+const RESPONSE_STEER_FRAMES = 24;
+
+/** Tolerance (px) for considering a steered response row settled at RESPONSE_TOP_MARGIN. */
+const RESPONSE_STEER_TOLERANCE = 2;
+
 /** Whether the current device is a touch/coarse-pointer screen where auto-focusing raises an on-screen keyboard. */
 function isCoarsePointer(): boolean {
 	return typeof window !== "undefined" && typeof window.matchMedia === "function"
@@ -53,13 +59,26 @@ export function KeyboardFlowController({ session, conversation }: SideCommandsPr
 	const openConversation = useOpenConversation();
 	const narrow = useNarrowViewport();
 	const cancelSettleRef = useRef<(() => void) | null>(null);
+	const cancelSteerRef = useRef<(() => void) | null>(null);
+	const steerTargetRef = useRef<HTMLElement | null>(null);
 
 	const cancelSettle = useCallback(() => {
 		cancelSettleRef.current?.();
 		cancelSettleRef.current = null;
 	}, []);
 
-	useEffect(() => cancelSettle, [cancelSettle]);
+	const cancelSteer = useCallback(() => {
+		cancelSteerRef.current?.();
+		cancelSteerRef.current = null;
+		steerTargetRef.current = null;
+	}, []);
+
+	useEffect(() => {
+		return () => {
+			cancelSettle();
+			cancelSteer();
+		};
+	}, [cancelSettle, cancelSteer]);
 
 	const focusChatPrompt = useCallback(() => {
 		const transcript = findTranscriptContainer(session, document);
@@ -145,6 +164,70 @@ export function KeyboardFlowController({ session, conversation }: SideCommandsPr
 		raf = requestAnimationFrame(check);
 	}, [cancelSettle, jumpToChatPrompt, narrow, session, side]);
 
+	const steerToRow = useCallback(
+		(scroller: HTMLElement, pane: ParentNode, target: HTMLElement, key: "PageUp" | "PageDown") => {
+			cancelSteer();
+			steerTargetRef.current = target;
+			let frameCount = 0;
+			let still = 0;
+			let raf: number | null = null;
+			let stopped = false;
+
+			const stop = () => {
+				if (stopped) return;
+				stopped = true;
+				if (raf !== null) {
+					cancelAnimationFrame(raf);
+					raf = null;
+				}
+				scroller.removeEventListener("wheel", stop);
+				scroller.removeEventListener("pointerdown", stop);
+				scroller.removeEventListener("touchstart", stop);
+				if (cancelSteerRef.current === stop) cancelSteerRef.current = null;
+				if (steerTargetRef.current === target) steerTargetRef.current = null;
+			};
+
+			cancelSteerRef.current = stop;
+			scroller.addEventListener("wheel", stop, { passive: true, once: true });
+			scroller.addEventListener("pointerdown", stop, { passive: true, once: true });
+			scroller.addEventListener("touchstart", stop, { passive: true, once: true });
+
+			const step = () => {
+				if (stopped || !target.isConnected) {
+					stop();
+					return;
+				}
+				const delta =
+					target.getBoundingClientRect().top - scroller.getBoundingClientRect().top - RESPONSE_TOP_MARGIN;
+				const atTopLimit = delta < -RESPONSE_STEER_TOLERANCE && distanceFromTop(scroller) <= 1;
+				const atBottomLimit = delta > RESPONSE_STEER_TOLERANCE && distanceFromBottom(scroller) <= 1;
+				if (atTopLimit || atBottomLimit) {
+					stop();
+					return;
+				}
+				if (Math.abs(delta) <= RESPONSE_STEER_TOLERANCE) {
+					still += 1;
+					if (still >= 2 || frameCount >= RESPONSE_STEER_FRAMES) {
+						stop();
+						return;
+					}
+				} else {
+					still = 0;
+					scrollTranscriptAsReader(scroller, pane, delta, delta < 0 ? "PageUp" : key);
+				}
+				frameCount += 1;
+				if (frameCount >= RESPONSE_STEER_FRAMES) {
+					stop();
+					return;
+				}
+				raf = requestAnimationFrame(step);
+			};
+
+			step();
+		},
+		[cancelSteer],
+	);
+
 	const jumpResponse = useCallback(
 		(direction: "prev" | "next") => {
 			const frame = findSessionFrame(session, document);
@@ -161,13 +244,34 @@ export function KeyboardFlowController({ session, conversation }: SideCommandsPr
 			const scroller = findTranscriptScroller(pane);
 			if (scroller === null) return;
 
+			const answers = findAnswerElements(scroller);
+			const activeTarget = steerTargetRef.current;
+			if (activeTarget !== null) {
+				const activeIndex = answers.indexOf(activeTarget);
+				if (activeIndex !== -1) {
+					const nextIndex = direction === "prev" ? activeIndex - 1 : activeIndex + 1;
+					const nextRow = answers[nextIndex];
+					if (nextRow !== undefined) {
+						steerToRow(scroller, pane, nextRow, direction === "prev" ? "PageUp" : "PageDown");
+						return;
+					}
+					if (direction === "next") {
+						cancelSteer();
+						const remaining = distanceFromBottom(scroller);
+						scrollTranscriptAsReader(scroller, pane, remaining + scroller.clientHeight, "PageDown");
+						return;
+					}
+				}
+			}
+
 			const scrollerTop = scroller.getBoundingClientRect().top;
-			const offsets = findAnswerElements(scroller).map(
+			const offsets = answers.map(
 				(element) => element.getBoundingClientRect().top - scrollerTop - RESPONSE_TOP_MARGIN,
 			);
 			const remaining = distanceFromBottom(scroller);
 			const jump = pickResponseJump(offsets, remaining, direction);
 			if (jump.kind === "none") {
+				cancelSteer();
 				// If we're at the oldest drawn response but there's still room above, scroll up a page so
 				// PlainList draws/fetches earlier rows above its KEEP_ROWS window.
 				if (direction === "prev" && distanceFromTop(scroller) > 1) {
@@ -176,12 +280,15 @@ export function KeyboardFlowController({ session, conversation }: SideCommandsPr
 				return;
 			}
 			if (jump.kind === "end") {
+				cancelSteer();
 				scrollTranscriptAsReader(scroller, pane, remaining + scroller.clientHeight, "PageDown");
 				return;
 			}
-			scrollTranscriptAsReader(scroller, pane, jump.delta, direction === "prev" ? "PageUp" : "PageDown");
+			const targetRow = answers[jump.index];
+			if (targetRow === undefined) return;
+			steerToRow(scroller, pane, targetRow, direction === "prev" ? "PageUp" : "PageDown");
 		},
-		[session],
+		[cancelSteer, session, steerToRow],
 	);
 
 	const jumpPreviousResponse = useCallback(() => jumpResponse("prev"), [jumpResponse]);
@@ -260,6 +367,7 @@ export function KeyboardFlowController({ session, conversation }: SideCommandsPr
 			if (pane === null) return;
 			const scroller = findTranscriptScroller(pane);
 			if (scroller === null) return;
+			cancelSteer();
 			event.preventDefault();
 			const direction = event.key === "PageUp" ? "up" : "down";
 			scrollTranscriptAsReader(
@@ -272,7 +380,7 @@ export function KeyboardFlowController({ session, conversation }: SideCommandsPr
 
 		document.addEventListener("keydown", onKeyDown, { capture: true });
 		return () => document.removeEventListener("keydown", onKeyDown, { capture: true });
-	}, [session]);
+	}, [cancelSteer, session]);
 
 	return null;
 }

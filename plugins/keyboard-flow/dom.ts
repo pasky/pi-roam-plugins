@@ -101,7 +101,7 @@ export const RESPONSE_TOP_MARGIN = 16;
 export const RESPONSE_JUMP_EPSILON = 8;
 
 /**
- * Assistant response row elements in `scroller`, ordered visually from top (oldest) to bottom (newest).
+ * Assistant response row elements in `scroller`, in DOM order from oldest (top) to newest (bottom).
  * Resolves to the enclosing `[data-row-key]` wrapper when present because `PlainList` applies
  * `content-visibility: auto` to `.row[data-seen]`, which causes descendants inside off-screen rows to report
  * a zeroed `getBoundingClientRect()` while the row wrapper itself keeps its real layout position.
@@ -117,7 +117,7 @@ export function findAnswerElements(scroller: ParentNode): HTMLElement[] {
 		seen.add(target);
 		rows.push(target);
 	}
-	return rows.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+	return rows;
 }
 
 /** How many pixels remain between the current scroll position and the very top of `scroller`. */
