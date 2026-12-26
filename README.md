@@ -8,6 +8,7 @@ Personal plugins for [Pi Roam](https://pi.dev), organized as a single Chord mult
 | --- | --- | --- | --- |
 | [`inline-calls`](plugins/inline-calls/README.md) | `pasky.inline-calls` | Shows pi-CLI-style inline previews for `bash`, `codemode`, `edit` (with intra-line word-level diff highlights), and `write` calls right in the transcript, plus smooth full-height streaming thoughts | [![Inline tool calls screenshot](plugins/inline-calls/screenshot.png)](plugins/inline-calls/screenshot.png) |
 | [`mono-prose`](plugins/mono-prose/README.md) | `pasky.mono-prose` | Renders transcript prose in Niphra Mono (`14.5px`, `1.5` line height) with dark-mode optical weights (`350`/`500`), Elanor Mint phosphor bold emphasis, muted `##` headings + hairline rule, and dark-mode font antialiasing | [![Mono prose screenshot](plugins/mono-prose/screenshot.png)](plugins/mono-prose/screenshot.png) |
+| [`session-summary`](plugins/session-summary/README.md) | `pasky.session-summary` | Dynamically maintains a concise one-line LLM-generated session summary as the session name (port of Pi CLI's `pi-session-summary`), with cheap model auto-detection, Cmd+K controls, and live settings | |
 | [`quick-project`](plugins/quick-project/README.md) | `pasky.quick-project` | Adds a `Cmd+K` **Quick new project…** command that creates and opens a project directly from a folder path, auto-named from the folder with your default settings | — |
 
 ## Install on a Pi

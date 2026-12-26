@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "pasky.session-summary",
+	"version": "0.1.0",
+	"title": "Session summary",
+	"description": "Dynamically maintains an LLM-generated one-line session summary as the session name.",
+	"requires": ["pi.commands", "pi.harness", "pi.preferences", "pi.providers", "pi.sessions", "pi.transcript"]
+}

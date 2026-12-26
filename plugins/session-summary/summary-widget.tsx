@@ -1,0 +1,196 @@
+// Session-scoped Cmd+K commands (Update session summary, Reset session summary, Session summary status…) and optional
+// compact below-composer status bar (mirroring Pi CLI's belowEditor widget).
+
+import type { SessionId } from "@earendil-works/pi-roam/v1";
+import {
+	AutoAwesomeIcon,
+	type Command,
+	ErrorLine,
+	InfoIcon,
+	RefreshIcon,
+	RestartAltIcon,
+	useAction,
+	useCommand,
+	useHeld,
+	useMessages,
+} from "@earendil-works/pi-roam/v1/web";
+import { CommandGroup, CommandItem } from "@earendil-works/pi-roam/v1/web/commands";
+import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
+import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
+import { EMPTY_SUMMARY_STATUS, SessionSummaryControl, SessionSummaryState, ShowSummaryWidget } from "./contract.ts";
+import { messages } from "./messages.ts";
+import { sessionSummaryPlugin } from "./plugin.ts";
+import { formatUsd } from "./summarize.ts";
+import styles from "./summary-widget.module.css";
+
+/** Force an immediate summary update for the current session, bypassing debounce. */
+export const UpdateSummaryCommand: Command = {
+	id: sessionSummaryPlugin.id("update"),
+	title: messages.message("updateCommand"),
+	icon: RefreshIcon,
+};
+
+/** Clear accumulated summary state and reset the session name back to its first message. */
+export const ResetSummaryCommand: Command = {
+	id: sessionSummaryPlugin.id("reset"),
+	title: messages.message("resetCommand"),
+	icon: RestartAltIcon,
+};
+
+/** Open a Cmd+K status page showing the active model, token usage, cost breakdown, and quick actions. */
+export const SummaryStatusCommand: Command = {
+	id: sessionSummaryPlugin.id("status"),
+	title: messages.message("statusCommand"),
+	icon: AutoAwesomeIcon,
+};
+
+const READ_STATE = ["status"] as const;
+const READ_CONTROL = ["pending", "resolvedModel", "lastError"] as const;
+
+/** Mounted in the composer's `below` slot; no-ops outside an active session. */
+export function SummaryComposerPart({ where }: ComposerButtonProps) {
+	if (where.session === undefined) return null;
+	return <SessionSummaryBridge session={where.session} />;
+}
+
+function SessionSummaryBridge({ session }: { readonly session: SessionId }) {
+	const { t } = useMessages(messages);
+	const [showWidget] = usePreference(ShowSummaryWidget);
+	const stateHold = useHeld(SessionSummaryState, { session }, READ_STATE);
+	const controlHold = useHeld(SessionSummaryControl, { session }, READ_CONTROL);
+	const control = controlHold.kind === "ready" ? controlHold.held : undefined;
+	const action = useAction(control);
+	const canSend = control?.can.send;
+
+	const runUpdate =
+		canSend === undefined ? undefined : () => action.run((ctx) => canSend.update({ force: true }, ctx));
+	const runReset = canSend === undefined ? undefined : () => action.run((ctx) => canSend.reset({}, ctx));
+
+	useCommand(UpdateSummaryCommand, runUpdate);
+	useCommand(ResetSummaryCommand, runReset);
+	useCommand(SummaryStatusCommand, () => ({ page: <SummaryStatusPage session={session} /> }));
+
+	if (showWidget !== "on") return null;
+
+	const status = stateHold.kind === "ready" ? stateHold.held.data.status : EMPTY_SUMMARY_STATUS;
+	const pending = control?.data.pending ?? false;
+	const model = control?.data.resolvedModel || status.model;
+	const err = control?.data.lastError || status.lastError;
+
+	const badge = pending
+		? t("widgetUpdating")
+		: status.pausedByManualRename
+			? `[${t("widgetPaused")}]`
+			: status.turnsSinceSummary > 0 && status.summary !== ""
+				? `[${t(status.turnsSinceSummary === 1 ? "widgetTurnsAgo" : "widgetTurnsAgoPlural", status.turnsSinceSummary)}]`
+				: undefined;
+
+	const body =
+		status.summary !== ""
+			? status.summary
+			: status.turnsSinceSummary > 0
+				? status.turnsSinceSummary === 1
+					? t("widgetNewTurn")
+					: t("widgetNewTurns", status.turnsSinceSummary)
+				: model !== ""
+					? t("widgetWaiting", model)
+					: "";
+
+	if (badge === undefined && body === "" && err === "") return null;
+
+	return (
+		<button
+			className={styles.bar}
+			disabled={pending || runUpdate === undefined}
+			onClick={() => void runUpdate?.()}
+			title={t("widgetTooltip")}
+			type="button"
+		>
+			{badge === undefined ? null : <span className={styles.badge}>{badge}</span>}
+			{body === "" ? null : <span className={styles.text}>{body}</span>}
+			{err === "" ? null : <span className={styles.error}>[{t("widgetErrorPrefix", err)}]</span>}
+		</button>
+	);
+}
+
+const NOOP = () => {};
+
+function SummaryStatusPage({ session }: { readonly session: SessionId }) {
+	const { t } = useMessages(messages);
+	const stateHold = useHeld(SessionSummaryState, { session }, READ_STATE);
+	const controlHold = useHeld(SessionSummaryControl, { session }, READ_CONTROL);
+	const control = controlHold.kind === "ready" ? controlHold.held : undefined;
+	const action = useAction(control);
+	const canSend = control?.can.send;
+
+	const status = stateHold.kind === "ready" ? stateHold.held.data.status : EMPTY_SUMMARY_STATUS;
+	const pending = control?.data.pending ?? false;
+	const activeModel = status.model || control?.data.resolvedModel || t("modelNone");
+	const err = control?.data.lastError || status.lastError;
+	const costLine = t(
+		"costBreakdown",
+		formatUsd(status.costTotal),
+		formatUsd(status.costInput),
+		formatUsd(status.costOutput),
+		formatUsd(status.costCacheRead),
+		formatUsd(status.costCacheWrite),
+	);
+
+	return (
+		<>
+			<CommandGroup title={messages.message("actionsHeading")}>
+				{canSend === undefined ? (
+					<ErrorLine text={t("notConnected")} />
+				) : (
+					<>
+						<CommandItem
+							disabled={pending}
+							hint={pending ? t("updatingNow") : activeModel}
+							icon={RefreshIcon}
+							onPick={() => action.run((ctx) => canSend.update({ force: true }, ctx))}
+							title={t("actionUpdateNow")}
+						/>
+						<CommandItem
+							disabled={pending}
+							icon={RestartAltIcon}
+							onPick={() => action.run((ctx) => canSend.reset({}, ctx))}
+							title={t("actionReset")}
+						/>
+					</>
+				)}
+			</CommandGroup>
+			<CommandGroup title={messages.message("statusHeading")}>
+				<CommandItem
+					hint={status.summary || t("summaryEmpty")}
+					icon={AutoAwesomeIcon}
+					onContinue={NOOP}
+					title={t("summaryLabel")}
+				/>
+				<CommandItem hint={activeModel} icon={InfoIcon} onContinue={NOOP} title={t("modelLabel")} />
+				<CommandItem hint={String(status.llmCalls)} icon={InfoIcon} onContinue={NOOP} title={t("callsLabel")} />
+				<CommandItem
+					hint={t("tokensValue", status.inputTokens, status.outputTokens)}
+					icon={InfoIcon}
+					onContinue={NOOP}
+					title={t("tokensLabel")}
+				/>
+				<CommandItem hint={costLine} icon={InfoIcon} onContinue={NOOP} title={t("costLabel")} />
+				<CommandItem
+					hint={String(status.turnsSinceSummary)}
+					icon={InfoIcon}
+					onContinue={NOOP}
+					title={t("turnsLabel")}
+				/>
+				{status.pausedByManualRename ? (
+					<CommandItem
+						hint={t("manualPauseHint")}
+						icon={InfoIcon}
+						onContinue={NOOP}
+						title={t("manualPauseLabel")}
+					/>
+				) : null}
+				{err !== "" ? <ErrorLine text={`${t("errorLabel")}: ${err}`} /> : null}
+			</CommandGroup>
+		</>
+	);
+}
