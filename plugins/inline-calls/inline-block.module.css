@@ -1,0 +1,344 @@
+/*
+ * Native-looking inline tool call previews (bash, codemode, edit, write) in the transcript, using Elanor's tokens.
+ *
+ * 1. Widens transcript rows holding an inline tool preview up to 80rem when the pane has room beyond the 832px column.
+ * 2. Uncaps Elanor's 5-line streaming thought viewport so thoughts grow smoothly instead of jumping open on commit.
+ * 3. Defaults inline code blocks to nowrap (horizontal scroll) with an optional per-block / global wrap toggle.
+ */
+
+/*
+ * Only widen a transcript row beyond the 832px text column when a nowrap block inside it actually has lines wider
+ * than the column (`data-inline-wide`). Sized to `fit-content` clamped between 100% and 80rem, centered symmetrically,
+ * so short blocks stay flush with the column and wide blocks only grow as much as needed.
+ */
+[data-row-key]:has([data-inline-wide]) {
+	--inline-max-wide: max(100%, min(calc(100cqi - 2 * var(--transcript-column-padding, 12px) - 20px), 80rem));
+	position: relative;
+	inset-inline-start: 50%;
+	translate: -50% 0;
+	inline-size: fit-content;
+	min-inline-size: 100%;
+	max-inline-size: var(--inline-max-wide);
+	padding-inline: 0;
+	margin-inline: 0;
+}
+
+[data-transcript-results]:has([data-inline-call]) {
+	max-inline-size: 100%;
+	align-items: stretch;
+}
+
+/* Uncap streaming thinking viewport (Elanor's Ticker.Detail defaults to max-block-size: 5lh in @layer elanor.components). */
+[data-transcript-thought] > div:first-child {
+	max-block-size: none;
+	mask-image: none;
+	overflow: visible;
+}
+
+.card {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-inline-size: 0;
+	inline-size: 100%;
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+.section {
+	display: flex;
+	flex-direction: column;
+	min-inline-size: 0;
+}
+
+.head {
+	display: flex;
+	margin-block-end: var(--semantic-dimension-space-gap-xx-small);
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.label {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+}
+
+.meta {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	font-variant-numeric: tabular-nums;
+}
+
+.snippet {
+	--semantic-typography-code-primary: var(--semantic-typography-code-secondary);
+	min-inline-size: 0;
+	font: var(--semantic-typography-code-secondary);
+	tab-size: 2;
+	border-radius: var(--semantic-dimension-radius-small);
+}
+
+/* Default: nowrap with horizontal scroll (Elanor's CodeSnippet scroller handles sideways scrolling). */
+.snippet code {
+	white-space: pre;
+	overflow-wrap: normal;
+}
+
+/* Optional wrapping mode toggled per block or via preference. */
+.snippet[data-wrap="on"] code {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.prompt {
+	display: block;
+	font-weight: var(--semantic-font-weight-ui-selected);
+}
+
+.promptCut {
+	max-block-size: calc(var(--inline-lines, 8) * 1lh);
+	overflow: hidden;
+	mask-image: linear-gradient(to bottom, black calc(100% - 2lh), transparent);
+}
+
+.sign {
+	color: var(--semantic-color-text-secondary);
+	-webkit-user-select: none;
+	user-select: none;
+}
+
+.lines {
+	display: block;
+	min-inline-size: 100%;
+}
+
+.prompt + .lines {
+	margin-block-start: var(--semantic-dimension-space-gap-xx-small);
+}
+
+.snippet[data-keep="start"][data-inline-state="cut"] .lines {
+	max-block-size: calc(var(--inline-lines, 8) * 1lh);
+	overflow: hidden;
+	mask-image: linear-gradient(to bottom, black calc(100% - 2.5lh), transparent);
+}
+
+.snippet[data-keep="end"][data-inline-state="cut"] .lines {
+	max-block-size: calc(var(--inline-lines, 8) * 1lh);
+	overflow: hidden;
+	mask-image: linear-gradient(to top, black calc(100% - 2.5lh), transparent);
+}
+
+.section[data-inline-error] .label {
+	color: var(--semantic-color-text-negative);
+}
+
+.section[data-inline-error] .snippet {
+	background: var(--semantic-color-background-fill-secondary-negative);
+	color: var(--semantic-color-text-on-secondary-fill-negative);
+}
+
+/* Diff line highlights for edit tool previews */
+.diffLine {
+	display: block;
+	min-block-size: 1lh;
+}
+
+.diffLine[data-diff="add"] {
+	background: var(--semantic-color-background-fill-secondary-positive);
+	color: var(--semantic-color-text-on-secondary-fill-positive);
+}
+
+.diffLine[data-diff="remove"] {
+	background: var(--semantic-color-background-fill-secondary-negative);
+	color: var(--semantic-color-text-on-secondary-fill-negative);
+}
+
+.diffLine[data-diff="hunk"] {
+	color: var(--semantic-color-text-secondary);
+}
+
+/* Intra-line word-level diff highlights (stronger tint over the line's add/remove background). */
+.diffMark {
+	background: transparent;
+	color: inherit;
+	border-radius: 2px;
+}
+
+.diffMark[data-diff="add"] {
+	background: color-mix(in oklab, var(--semantic-color-text-positive) 28%, transparent);
+}
+
+.diffMark[data-diff="remove"] {
+	background: color-mix(in oklab, var(--semantic-color-text-negative) 28%, transparent);
+}
+
+.controls {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-medium);
+	margin-block-start: var(--semantic-dimension-space-gap-xx-small);
+}
+
+.toggle {
+	--semantic-color-background-fill-ghost-hover: var(--semantic-color-background-fill-ghost-neutral-hover);
+	--semantic-color-background-fill-ghost-active: var(--semantic-color-background-fill-ghost-neutral-active);
+	gap: var(--semantic-dimension-space-gap-xx-small);
+	padding-inline: 0;
+	min-block-size: var(--semantic-dimension-size-small);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+}
+
+@media (hover: hover) {
+	.toggle:hover {
+		color: var(--semantic-color-text-primary);
+	}
+}
+
+.pathLink,
+.lineLink {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-decoration-line: underline;
+	text-decoration-style: dotted;
+	text-underline-offset: 0.2em;
+	cursor: pointer;
+}
+
+.pathLink:hover,
+.lineLink:hover {
+	text-decoration-style: solid;
+}
+
+.pathLink {
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+.error,
+.note {
+	margin: 0;
+	font: var(--semantic-typography-ui-tertiary);
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+.error {
+	color: var(--semantic-color-text-negative);
+}
+
+.note {
+	color: var(--semantic-color-text-secondary);
+}
+
+/* Nested calls inside a codemode script */
+.callsList {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding-block: var(--semantic-dimension-space-gap-xx-small);
+	padding-inline: var(--semantic-dimension-space-padding-small);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-fill-secondary-neutral);
+}
+
+.callItem {
+	display: flex;
+	flex-direction: column;
+	min-inline-size: 0;
+}
+
+.callRow {
+	display: flex;
+	align-items: baseline;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	min-inline-size: 0;
+	font: var(--semantic-typography-code-secondary);
+}
+
+.callDot {
+	flex: none;
+	inline-size: 6px;
+	block-size: 6px;
+	border-radius: 999px;
+	align-self: center;
+	background: var(--semantic-color-text-secondary);
+}
+
+.callDot[data-status="done"] {
+	background: var(--semantic-color-text-positive);
+}
+
+.callDot[data-status="error"],
+.callDot[data-status="interrupted"] {
+	background: var(--semantic-color-text-negative);
+}
+
+.callDot[data-status="running"],
+.callDot[data-status="pending"] {
+	background: var(--semantic-color-text-information);
+}
+
+.callName {
+	color: var(--semantic-color-text-primary);
+	font-weight: var(--semantic-font-weight-ui-selected);
+	overflow-wrap: anywhere;
+}
+
+.callArg {
+	color: var(--semantic-color-text-secondary);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	min-inline-size: 0;
+	flex: 1;
+}
+
+.callTime {
+	flex: none;
+	margin-inline-start: auto;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.callError {
+	padding-inline-start: calc(6px + var(--semantic-dimension-space-gap-x-small));
+	color: var(--semantic-color-text-negative);
+	font: var(--semantic-typography-ui-tertiary);
+	overflow-wrap: anywhere;
+}
+
+/* Collapsible nested call in Steps pane */
+.nestedTrigger {
+	display: flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	inline-size: 100%;
+	padding-block: var(--semantic-dimension-space-gap-xx-small);
+	padding-inline: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: var(--semantic-typography-code-secondary);
+	text-align: start;
+	cursor: pointer;
+}
+
+.nestedTrigger:hover {
+	color: var(--semantic-color-text-primary);
+}
+
+.nestedPanel {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	padding-block: var(--semantic-dimension-space-gap-x-small);
+	padding-inline-start: var(--semantic-dimension-space-padding-medium);
+}

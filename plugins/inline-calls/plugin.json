@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "pasky.inline-calls",
+	"version": "0.4.0",
+	"title": "Inline tool calls",
+	"description": "Shows pi-CLI-style inline previews for bash, codemode, edit, and write tool calls right in the transcript.",
+	"requires": ["pi.transcript", "pi.preferences", "pi.files"]
+}

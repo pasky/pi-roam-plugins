@@ -1,0 +1,45 @@
+# Pi Roam plugins
+
+Personal plugins for [Pi Roam](https://pi.dev), organized as a single Chord multi-plugin repository (`chord.plugins: ["plugins/*"]`).
+
+## Plugins
+
+| Plugin | ID | What it does | Screenshot |
+| --- | --- | --- | --- |
+| [`inline-calls`](plugins/inline-calls/README.md) | `pasky.inline-calls` | Shows pi-CLI-style inline previews for `bash`, `codemode`, `edit` (with intra-line word-level diff highlights), and `write` calls right in the transcript, plus smooth full-height streaming thoughts | [![Inline tool calls screenshot](plugins/inline-calls/screenshot.png)](plugins/inline-calls/screenshot.png) |
+
+## Install on a Pi
+
+From **Settings → This Pi → Plugins → Add plugin**, enter:
+
+```text
+git:github.com/pasky/pi-roam-plugins
+```
+
+Or from the CLI:
+
+```sh
+pi-roam plugin install git:github.com/pasky/pi-roam-plugins
+```
+
+For local development, clone the repo and install the folder once:
+
+```sh
+git clone https://github.com/pasky/pi-roam-plugins ~/projects/pi-roam-plugins
+pi-roam plugin install ~/projects/pi-roam-plugins
+```
+
+Adding a new folder under `plugins/<name>/` (with its own `plugin.json`) and clicking **Apply** (or running `pi-roam apply`) automatically discovers and loads it.
+
+## Development
+
+```sh
+npm install --ignore-scripts
+npm run format
+npm run check
+npm test
+```
+
+## License
+
+[MIT](LICENSE)
