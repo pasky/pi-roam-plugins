@@ -8,6 +8,14 @@ import { useEffect, useMemo } from "react";
 import type { SideAgentRecord } from "./contract.ts";
 import { computeNestedSessionOrder } from "./nesting-order.ts";
 
+/** Extract numeric worktree slot index (e.g. `2` from `.../muaddib-agent-worktree-0002`), or `undefined`. */
+function worktreeSlotNumber(worktreePath: string): number | undefined {
+	const match = /-agent-worktree-(\d{4,})\/?$/.exec(worktreePath);
+	if (match === null) return undefined;
+	const n = Number.parseInt(match[1]!, 10);
+	return Number.isFinite(n) && n >= 1 ? n : undefined;
+}
+
 /** Read inherited `--rail-depth` from an element's parent chain (0 at root). */
 function readBaseRailDepth(el: HTMLElement): number {
 	const parent = el.parentElement;
@@ -46,8 +54,16 @@ function applySidebarNesting(
 					if (li.getAttribute("data-pasky-side-agent") !== rec.branch) {
 						li.setAttribute("data-pasky-side-agent", rec.branch);
 					}
-				} else if (li.hasAttribute("data-pasky-side-agent")) {
-					li.removeAttribute("data-pasky-side-agent");
+					const slotNum = worktreeSlotNumber(rec.worktreePath);
+					const slotStr = slotNum === undefined ? null : String(slotNum);
+					if (slotStr !== null && li.getAttribute("data-pasky-side-agent-slot") !== slotStr) {
+						li.setAttribute("data-pasky-side-agent-slot", slotStr);
+					} else if (slotStr === null && li.hasAttribute("data-pasky-side-agent-slot")) {
+						li.removeAttribute("data-pasky-side-agent-slot");
+					}
+				} else {
+					if (li.hasAttribute("data-pasky-side-agent")) li.removeAttribute("data-pasky-side-agent");
+					if (li.hasAttribute("data-pasky-side-agent-slot")) li.removeAttribute("data-pasky-side-agent-slot");
 				}
 			} else if (!seenSession) {
 				beforeSessions.push(li);
@@ -74,6 +90,9 @@ function applySidebarNesting(
 					li.removeAttribute("data-pasky-side-agent-nested");
 					li.style.removeProperty("--rail-depth");
 				}
+				if (li.hasAttribute("data-pasky-side-agent-more")) {
+					li.removeAttribute("data-pasky-side-agent-more");
+				}
 			}
 			continue;
 		}
@@ -89,7 +108,8 @@ function applySidebarNesting(
 			const val = String(order++);
 			if (li.style.order !== val) li.style.order = val;
 		}
-		for (const { id, nestLevel } of ordered) {
+		for (let i = 0; i < ordered.length; i++) {
+			const { id, nestLevel } = ordered[i]!;
 			const li = byId.get(id);
 			if (li === undefined) continue;
 			const val = String(order++);
@@ -103,9 +123,31 @@ function applySidebarNesting(
 				if (li.style.getPropertyValue("--rail-depth") !== depthStr) {
 					li.style.setProperty("--rail-depth", depthStr);
 				}
-			} else if (li.hasAttribute("data-pasky-side-agent-nested")) {
-				li.removeAttribute("data-pasky-side-agent-nested");
-				li.style.removeProperty("--rail-depth");
+				// Check whether another sibling follows at the same `nestLevel` before returning to a shallower depth.
+				let hasMore = false;
+				for (let j = i + 1; j < ordered.length; j++) {
+					const nextLevel = ordered[j]!.nestLevel;
+					if (nextLevel < nestLevel) break;
+					if (nextLevel === nestLevel) {
+						hasMore = true;
+						break;
+					}
+				}
+				if (hasMore) {
+					if (li.getAttribute("data-pasky-side-agent-more") !== "true") {
+						li.setAttribute("data-pasky-side-agent-more", "true");
+					}
+				} else if (li.hasAttribute("data-pasky-side-agent-more")) {
+					li.removeAttribute("data-pasky-side-agent-more");
+				}
+			} else {
+				if (li.hasAttribute("data-pasky-side-agent-nested")) {
+					li.removeAttribute("data-pasky-side-agent-nested");
+					li.style.removeProperty("--rail-depth");
+				}
+				if (li.hasAttribute("data-pasky-side-agent-more")) {
+					li.removeAttribute("data-pasky-side-agent-more");
+				}
 			}
 		}
 		for (const li of afterSessions) {
