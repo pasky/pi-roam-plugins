@@ -66,11 +66,15 @@ test("computeTickGeometry maps answer spans proportionally, enforces minimum hei
 	assert.equal(userTick.heightPx, 3);
 });
 
-test("quiet-work.css drops open Thought bar, flattens CodeSnippet inside inline-calls, and never recesses answers", () => {
+test("quiet-work.css drops open Thought bar, flattens CodeSnippet inside inline-calls, tunes light/dark modes, and never recesses answers", () => {
 	const css = readFileSync(new URL("../quiet-work.css", import.meta.url), "utf8");
 	assert.doesNotMatch(css, /\[data-transcript-answer="note"\]/);
 	assert.match(css, /\[data-transcript-thought-row\]\[aria-expanded="true"\]/);
-	assert.match(css, /--semantic-color-background-fill-secondary:\s*var\(--semantic-color-background-surface\)/);
+	assert.match(css, /--semantic-color-background-fill-secondary:\s*var\(--pasky-quiet-card-bg\)/);
+	assert.match(css, /--pasky-quiet-card-bg:\s*oklch\(95\.5% 0 0\)/);
+	assert.match(css, /--pasky-quiet-card-bg:\s*var\(--semantic-color-background-surface\)/);
+	assert.match(css, /--pasky-quiet-code-filter:\s*saturate\(0\.45\) contrast\(0\.84\)/);
+	assert.match(css, /--pasky-quiet-code-filter:\s*saturate\(0\.55\) brightness\(0\.94\)/);
 	assert.match(css, /\[data-pasky-edge-tick="final"\]/);
 	assert.match(css, /\[data-pasky-edge-tick="note"\]/);
 	assert.match(css, /\[data-pasky-edge-tick="user"\]/);

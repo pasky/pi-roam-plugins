@@ -2,12 +2,19 @@
  * Unlayered transcript prose overrides for `pasky.mono-prose`:
  * - Keeps UI chrome in Niphra Sans; switches transcript markdown (`[data-transcript-markdown]`) to Niphra Mono
  *   at 14.5px (0.90625rem, scaling cleanly with Cmd +/-) and 1.5 line height.
+ * - In light mode, softens body ink to 350 weight at oklch(28%) on an optional warm paper canvas (oklch(98.6% 0.005 85)),
+ *   sets 700 bold in Dark Forest (oklch(31% 0.06 158.68)), and uses deep-ink headings with genuinely muted `##` prefixes.
  * - In dark mode, compensates for halation with 350 body weight at oklch(84%), 500 bold in Elanor Mint
  *   with an optional subtle phosphor micro-glow, muted `##` heading prefixes + hairline rule, and an optional
  *   deeper oklch(18%) canvas / oklch(16%) surface.
  */
 
-/* Base typography (light and dark): Niphra Mono prose only. */
+/* Warm paper canvas in light mode (overridden in dark mode below). */
+:root[data-pasky-mono-prose="on"][data-pasky-mono-canvas="on"] {
+	--semantic-color-background-canvas: oklch(98.6% 0.005 85);
+}
+
+/* Base typography (light-mode optical tuning; dark mode overrides weights and colors below). */
 :root[data-pasky-mono-prose="on"] [data-transcript-markdown] {
 	--semantic-typography-prose-primary-font-family: var(--semantic-font-family-code);
 	--semantic-typography-prose-secondary-font-family: var(--semantic-font-family-code);
@@ -15,9 +22,20 @@
 	--semantic-typography-prose-primary-line-height: 1.5;
 	--semantic-typography-prose-secondary-font-size: 0.8125rem;
 	--semantic-typography-prose-secondary-line-height: 1.45;
-	--pasky-mono-heading-color: var(--semantic-color-text-primary);
-	--pasky-mono-hash-color: var(--semantic-color-text-secondary);
-	--pasky-mono-rule-color: var(--semantic-color-border-secondary);
+	--semantic-typography-prose-primary-font-weight: 350;
+	--semantic-typography-prose-secondary-font-weight: 350;
+	--semantic-font-weight-emphasis: 700;
+	--semantic-color-text-primary: oklch(28% 0 0);
+	--pasky-mono-bold-weight: 700;
+	--pasky-mono-bold-color: oklch(31% 0.06 158.68);
+	--pasky-mono-heading-color: oklch(15% 0 0);
+	--pasky-mono-hash-color: oklch(68% 0 0);
+	--pasky-mono-rule-color: oklch(89% 0 0);
+}
+
+:root[data-pasky-mono-prose="on"] [data-transcript-markdown] strong:not([data-text-context="ui"] *) {
+	font-weight: var(--pasky-mono-bold-weight);
+	color: var(--pasky-mono-bold-color);
 }
 
 /* Explicit dark mode. */
@@ -36,17 +54,11 @@
 	--semantic-typography-prose-secondary-font-weight: 350;
 	--semantic-font-weight-emphasis: 500;
 	--semantic-color-text-primary: oklch(84% 0 0);
+	--pasky-mono-bold-weight: 500;
 	--pasky-mono-bold-color: oklch(88% 0.075 158.68);
 	--pasky-mono-heading-color: oklch(95% 0 0);
 	--pasky-mono-hash-color: oklch(48% 0 0);
 	--pasky-mono-rule-color: oklch(27% 0 0);
-}
-
-:root[data-color-scheme="dark"][data-pasky-mono-prose="on"]
-	[data-transcript-markdown]
-	strong:not([data-text-context="ui"] *) {
-	font-weight: 500;
-	color: var(--pasky-mono-bold-color);
 }
 
 :root[data-color-scheme="dark"][data-pasky-mono-prose="on"][data-pasky-mono-glow="on"]
@@ -74,17 +86,11 @@
 		--semantic-typography-prose-secondary-font-weight: 350;
 		--semantic-font-weight-emphasis: 500;
 		--semantic-color-text-primary: oklch(84% 0 0);
+		--pasky-mono-bold-weight: 500;
 		--pasky-mono-bold-color: oklch(88% 0.075 158.68);
 		--pasky-mono-heading-color: oklch(95% 0 0);
 		--pasky-mono-hash-color: oklch(48% 0 0);
 		--pasky-mono-rule-color: oklch(27% 0 0);
-	}
-
-	:root:not([data-color-scheme])[data-pasky-mono-prose="on"]
-		[data-transcript-markdown]
-		strong:not([data-text-context="ui"] *) {
-		font-weight: 500;
-		color: var(--pasky-mono-bold-color);
 	}
 
 	:root:not([data-color-scheme])[data-pasky-mono-prose="on"][data-pasky-mono-glow="on"]

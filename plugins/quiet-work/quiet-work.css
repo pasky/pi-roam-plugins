@@ -2,10 +2,11 @@
  * Minimal targeted transcript CSS for `pasky.quiet-work`:
  * 1. Indents committed & streaming thoughts under a quiet 1px rule and drops Elanor's permanent grey bar on open
  *    Thought headers (hover feedback stays intact).
- * 2. Turns inline tool previews (`[data-inline-call]`) into single flat dark cards matching the demo — no grey
- *    box-inside-a-box — with the step header fused cleanly on top when aligned, and softened syntax saturation until hover.
- * 3. Gently recesses thought & tool rows (`opacity: 0.85` -> `1` on hover/focus); intermediate (`note`) and final
- *    (`final`) assistant responses always stay untouched at full contrast.
+ * 2. Turns inline tool previews (`[data-inline-call]`) into single flat framed cards (cool-neutral paper in light mode,
+ *    deep surface in dark mode) — no box-inside-a-box — with the step header fused cleanly on top when aligned, and
+ *    softened syntax contrast until hover.
+ * 3. Gently recesses thought & tool rows (`0.76` in light mode, `0.85` in dark mode -> `1` on hover/focus);
+ *    intermediate (`note`) and final (`final`) assistant responses always stay untouched at full contrast.
  * 4. Overlays clickable scrollbar edge ticks for all responses (mint = final, soft blue = intermediate note) and
  *    user messages (subtle neutral tick) directly on the existing scrollbar track without doubling it.
  */
@@ -15,9 +16,14 @@
 	--pasky-quiet-final-glow: color-mix(in oklch, var(--pasky-quiet-final-color) 35%, transparent);
 	--pasky-quiet-note-color: oklch(56% 0.11 235);
 	--pasky-quiet-user-color: oklch(62% 0 0);
-	--pasky-quiet-rule-color: color-mix(in oklch, var(--semantic-color-border-secondary) 85%, transparent);
-	--pasky-quiet-card-border: color-mix(in oklch, var(--semantic-color-border-secondary) 72%, transparent);
-	--pasky-quiet-card-head: color-mix(in oklch, var(--semantic-color-background-surface) 92%, black);
+	--pasky-quiet-rule-color: oklch(89% 0 0);
+	--pasky-quiet-thought-color: oklch(60% 0 0);
+	--pasky-quiet-step-color: oklch(53% 0 0);
+	--pasky-quiet-card-bg: oklch(95.5% 0 0);
+	--pasky-quiet-card-border: oklch(89% 0 0);
+	--pasky-quiet-card-head: oklch(93.5% 0 0);
+	--pasky-quiet-code-filter: saturate(0.45) contrast(0.84);
+	--pasky-quiet-recess-opacity: 0.76;
 }
 
 :root[data-color-scheme="dark"] {
@@ -25,6 +31,18 @@
 	--pasky-quiet-final-glow: color-mix(in oklch, var(--pasky-quiet-final-color) 45%, transparent);
 	--pasky-quiet-note-color: oklch(75% 0.085 235);
 	--pasky-quiet-user-color: oklch(52% 0 0);
+	--pasky-quiet-rule-color: color-mix(in oklch, var(--semantic-color-border-secondary) 85%, transparent);
+	--pasky-quiet-thought-color: color-mix(
+		in oklch,
+		var(--semantic-color-text-secondary) 86%,
+		var(--semantic-color-background-canvas)
+	);
+	--pasky-quiet-step-color: inherit;
+	--pasky-quiet-card-bg: var(--semantic-color-background-surface);
+	--pasky-quiet-card-border: color-mix(in oklch, var(--semantic-color-border-secondary) 72%, transparent);
+	--pasky-quiet-card-head: color-mix(in oklch, var(--semantic-color-background-surface) 92%, black);
+	--pasky-quiet-code-filter: saturate(0.55) brightness(0.94);
+	--pasky-quiet-recess-opacity: 0.85;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -33,6 +51,18 @@
 		--pasky-quiet-final-glow: color-mix(in oklch, var(--pasky-quiet-final-color) 45%, transparent);
 		--pasky-quiet-note-color: oklch(75% 0.085 235);
 		--pasky-quiet-user-color: oklch(52% 0 0);
+		--pasky-quiet-rule-color: color-mix(in oklch, var(--semantic-color-border-secondary) 85%, transparent);
+		--pasky-quiet-thought-color: color-mix(
+			in oklch,
+			var(--semantic-color-text-secondary) 86%,
+			var(--semantic-color-background-canvas)
+		);
+		--pasky-quiet-step-color: inherit;
+		--pasky-quiet-card-bg: var(--semantic-color-background-surface);
+		--pasky-quiet-card-border: color-mix(in oklch, var(--semantic-color-border-secondary) 72%, transparent);
+		--pasky-quiet-card-head: color-mix(in oklch, var(--semantic-color-background-surface) 92%, black);
+		--pasky-quiet-code-filter: saturate(0.55) brightness(0.94);
+		--pasky-quiet-recess-opacity: 0.85;
 	}
 }
 
@@ -80,20 +110,16 @@
 	border-inline-start: 1px solid var(--pasky-quiet-rule-color);
 	font-size: 0.8125rem;
 	line-height: 1.48;
-	color: color-mix(in oklch, var(--semantic-color-text-secondary) 86%, var(--semantic-color-background-canvas));
+	color: var(--pasky-quiet-thought-color);
 }
 
 /* ==========================================================================
-   2. Single flat dark framed cards for inline tool calls (no box-in-box)
+   2. Single flat framed cards for inline tool calls (no box-in-box)
    ========================================================================== */
 
 :root[data-pasky-quiet-work="on"] [data-transcript-step-row],
 :root[data-pasky-quiet-work="on"] [data-transcript-activity] {
-	--semantic-color-text-primary: color-mix(
-		in oklch,
-		var(--semantic-color-text-secondary) 42%,
-		var(--semantic-color-text-primary)
-	);
+	--semantic-color-text-primary: var(--pasky-quiet-step-color);
 }
 
 :root[data-pasky-quiet-work="on"] [data-transcript-step-row]:hover,
@@ -101,10 +127,10 @@
 	--semantic-color-text-primary: inherit;
 }
 
-/* Remove the bright grey inner CodeSnippet slab by pointing its fill token at the card surface. */
+/* Remove the inner CodeSnippet box-in-box by pointing its fill token at the card surface. */
 :root[data-pasky-quiet-work="on"] [data-transcript-results] [data-inline-call] {
-	--semantic-color-background-fill-secondary: var(--semantic-color-background-surface);
-	background: var(--semantic-color-background-surface);
+	--semantic-color-background-fill-secondary: var(--pasky-quiet-card-bg);
+	background: var(--pasky-quiet-card-bg);
 	border: 1px solid var(--pasky-quiet-card-border);
 	border-radius: var(--semantic-dimension-radius-medium, 8px);
 	overflow: hidden;
@@ -123,7 +149,7 @@
 :root[data-pasky-quiet-work="on"] [data-transcript-results] [data-inline-call] [data-code-snippet] pre {
 	padding-block: 7px;
 	padding-inline: 11px;
-	filter: saturate(0.55) brightness(0.94);
+	filter: var(--pasky-quiet-code-filter);
 	transition: filter 150ms ease;
 }
 
@@ -223,7 +249,7 @@
 		:has([data-transcript-call]),
 		:has([data-transcript-activity])
 	):not(:has([data-transcript-working])) {
-	opacity: 0.85;
+	opacity: var(--pasky-quiet-recess-opacity);
 	transition: opacity 150ms ease;
 }
 

@@ -6,7 +6,7 @@ const en = {
 	prefGroup: "Transcript",
 	enabledTitle: "Mono prose",
 	enabledHint:
-		"Render transcript messages in Niphra Mono (14.5px, 1.5 line height) with dark-mode optical weights and mint bold emphasis.",
+		"Render transcript messages in Niphra Mono (14.5px, 1.5 line height) with optical weights and forest/mint bold emphasis in light and dark mode.",
 	headingsTitle: "Mono prose headings",
 	headingsHint: "How markdown headings appear inside transcript prose when Mono prose is on.",
 	headingMutedHashRule: "Muted ## + hairline rule",
@@ -14,8 +14,9 @@ const en = {
 	headingClean: "Clean (no # prefixes)",
 	glowTitle: "Mint phosphor glow on bold",
 	glowHint: "Add a subtle phosphor micro-glow around bold emphasis in dark mode.",
-	canvasTitle: "Deeper dark canvas",
-	canvasHint: "Step dark-mode canvas down to oklch(18%) and surface to oklch(16%) for lower glare.",
+	canvasTitle: "Tuned prose canvas",
+	canvasHint:
+		"Use a warm paper canvas in light mode (oklch(98.6% 0.005 85)) and a deeper canvas/surface in dark mode (oklch(18%)/oklch(16%)).",
 	aaTitle: "Dark-mode font antialiasing",
 	aaHint:
 		"Apply grayscale font smoothing (-webkit-font-smoothing: antialiased) in dark mode for thinner, crisper strokes, even when Mono prose is off.",

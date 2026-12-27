@@ -7,9 +7,10 @@ Renders Pi Roam transcript messages in **Niphra Mono** (already bundled with Pi 
 ## What it does
 
 - **Monospace transcript prose:** `Niphra Mono` at `14.5px` (`0.90625rem`, so `Cmd +` / `Cmd -` scaling keeps working) and `1.5` line height.
+- **Light-mode optical tuning:** `350` charcoal body at `oklch(28% 0 0)`, `700` bold emphasis in **Dark Forest** (`oklch(31% 0.06 158.68)`), deep-ink headings with muted `##` prefixes (`oklch(68% 0 0)`), and an optional warm paper canvas (`oklch(98.6% 0.005 85)`).
 - **Dark-mode optical tuning:** counters dark-mode halation with `350` body weight at `oklch(84% 0 0)` and `500` bold emphasis in **Elanor Mint** (`oklch(88% 0.075 158.68)`) with an optional subtle CRT phosphor micro-glow.
 - **Markdown-native headings:** compact mono headings with muted `#` / `##` / `###` prefixes and a hairline rule under `#` / `##` headings.
-- **Deeper dark canvas:** optionally steps the dark canvas to `oklch(18% 0 0)` and surface to `oklch(16% 0 0)`.
+- **Tuned prose canvas:** optionally uses warm paper (`oklch(98.6% 0.005 85)`) in light mode and deeper `oklch(18% 0 0)` canvas / `oklch(16% 0 0)` surface in dark mode.
 
 ## Settings & command
 
@@ -18,5 +19,5 @@ All options live under **Your settings → Preferences → Transcript**:
 - **Mono prose** (`On` / `Off`) — also toggleable anytime from the command palette via **Toggle mono prose**
 - **Mono prose headings** (`Muted ## + hairline rule` / `Muted ## prefixes` / `Clean`)
 - **Mint phosphor glow on bold** (`On` / `Off`)
-- **Deeper dark canvas** (`On` / `Off`)
+- **Tuned prose canvas** (`On` / `Off`)
 - **Dark-mode font antialiasing** (`On` / `Off`) — applies `-webkit-font-smoothing: antialiased` / `-moz-osx-font-smoothing: grayscale` in dark mode even when **Mono prose** is off

@@ -6,7 +6,7 @@ const en = {
 	prefGroup: "Transcript",
 	enabledTitle: "Quiet work",
 	enabledHint:
-		"Indent thoughts under a subtle vertical rule and frame inline tool call previews into flat dark cards so assistant answers stand out.",
+		"Indent thoughts under a subtle vertical rule and frame inline tool call previews into flat recessed cards so assistant answers stand out.",
 	recessTitle: "Gently recess work rows",
 	recessHint:
 		"Soften thought and tool rows slightly until hovered. Intermediate and final assistant responses always stay at full contrast.",
