@@ -13,10 +13,11 @@
 	display: none;
 }
 
-/* When SubagentsBar is also visible in the same row, let it size to its chip and keep normal flex gap before the summary. */
+/* When SubagentsBar is also visible in the same row, let it size to its chip while keeping .dockStart's
+ * margin-inline-end (--transcript-composer-hang-inset) that compensates for [data-subagents-bar]'s negative
+ * margin-inline, so the dock row's flex gap stays clear before the summary. */
 [data-main-foot] > :has(> [data-pasky-summary-slot]:not(:empty)) > :has([data-subagents-bar]) {
 	flex: 0 1 auto;
-	margin-inline-end: 0;
 }
 
 [data-main-foot] > :has([data-subagents-bar]) > [data-pasky-summary-slot] {
