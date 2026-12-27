@@ -1,35 +1,54 @@
 /* Styling for pasky.side-agents: start-screen toggle pill, sidebar tree nesting, and management sheet. */
 
+/* Start-screen toggle pill: portaled into `[data-coding-start-places]` right beside the folder picker. */
+.pasky-side-agent-where-slot {
+	display: inline-flex;
+	align-items: center;
+	margin-inline-start: var(--semantic-dimension-space-gap-xx-small, 4px);
+}
+
 .pasky-side-agent-toggle {
+	position: relative;
 	display: inline-flex;
 	align-items: center;
 	gap: 5px;
-	height: 26px;
-	padding: 0 9px;
+	padding-block: 2px;
+	padding-inline: 8px;
+	border: var(--semantic-dimension-border-width-default, 1px) solid
+		var(--semantic-color-border-secondary, rgba(128, 128, 128, 0.28));
 	border-radius: 999px;
-	border: 1px solid var(--border-subtle, rgba(128, 128, 128, 0.25));
-	background: transparent;
-	color: var(--text-muted, var(--fg-muted, inherit));
-	font-size: 12px;
-	font-weight: 500;
-	line-height: 1;
+	background: var(--semantic-color-background-fill-ghost-neutral, transparent);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	letter-spacing: var(--semantic-typography-ui-secondary-letter-spacing);
 	cursor: pointer;
+	white-space: nowrap;
 	user-select: none;
 	transition:
-		background-color 120ms ease,
-		border-color 120ms ease,
-		color 120ms ease;
+		background-color var(--semantic-transition-feedback, 120ms ease),
+		border-color var(--semantic-transition-feedback, 120ms ease),
+		color var(--semantic-transition-feedback, 120ms ease);
 }
 
 .pasky-side-agent-toggle:hover {
-	border-color: var(--border-default, rgba(128, 128, 128, 0.45));
-	color: var(--text-default, inherit);
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	border-color: var(--semantic-color-border-primary, rgba(128, 128, 128, 0.45));
+	color: var(--semantic-color-text-primary);
 }
 
 .pasky-side-agent-toggle[data-active="true"] {
-	border-color: color-mix(in srgb, var(--accent-mint, #34d399) 55%, transparent);
-	background: color-mix(in srgb, var(--accent-mint, #34d399) 14%, transparent);
-	color: var(--accent-mint, #34d399);
+	border-color: color-mix(in srgb, #4ecfa0 55%, transparent);
+	background: color-mix(in srgb, #4ecfa0 14%, transparent);
+	color: #4ecfa0;
+}
+
+.pasky-side-agent-toggle[data-active="true"]:hover {
+	background: color-mix(in srgb, #4ecfa0 22%, transparent);
+}
+
+.pasky-side-agent-toggle:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+	outline-offset: 0;
 }
 
 .pasky-side-agent-toggle-icon {
@@ -38,6 +57,7 @@
 	height: 14px;
 	align-items: center;
 	justify-content: center;
+	flex: none;
 }
 
 .pasky-side-agent-toggle-icon svg {
@@ -47,7 +67,7 @@
 
 .pasky-side-agent-toggle-kbd {
 	opacity: 0.65;
-	font-size: 10.5px;
+	font-size: 0.85em;
 	font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 

@@ -1,17 +1,25 @@
-// Start-screen ("What do you want to do?") footer toggle (`ComposerParts`, `slot: "footer"`):
+// Start-screen ("What do you want to do?") Side agent toggle (`ComposerParts`, `slot: "below"`):
 // - Renders ONLY outside an existing session (`where.session === undefined`), leaving `StartComposer` untouched so
 //   `pasky.modes`, attachments, mentions, and handover work 100% natively.
+// - Portals the toggle pill into `[data-coding-start-places]` right beside the project/folder picker (keeping mode
+//   and model pickers cleanly together in the composer footer).
 // - Remembers the last toggle state per project on the server (`SideAgentDirectory.getToggle` / `setToggle`).
-// - Keyboard-only usable via `Cmd+S` / `Ctrl+S` (`ToggleSideAgent`, overriding browser Save Page while on the start
-//   screen), Cmd+K, or Tab+Space/Enter on the pill.
+// - Keyboard-only usable via `Cmd+S` / `Ctrl+S` (`ToggleSideAgent`), Cmd+K, or Tab+Space/Enter on the pill.
 // - Non-blockingly captures the composer's draft text right as Enter/Send fires when active, sending a short-lived
 //   branch slug hint to the server so manual worktree branches get clean descriptive names.
 
 import { Tooltip } from "@earendil-works/elanor-react";
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { CallSplitIcon, useAction, useCommand, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
+import {
+	CallSplitIcon,
+	createPortal,
+	useAction,
+	useCommand,
+	useHeld,
+	useMessages,
+} from "@earendil-works/pi-roam/v1/web";
 import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ToggleSideAgent } from "./commands.ts";
 import { SideAgentDirectory } from "./contract.ts";
 import { messages } from "./messages.ts";
@@ -29,7 +37,50 @@ function readComposerDraftText(composerEl: Element | null): string {
 	return (editable?.textContent ?? (editable as HTMLTextAreaElement | null)?.value ?? "").trim().slice(0, 400);
 }
 
-/** Mounted in every composer's `footer` slot; renders only on the new-session start screen. */
+/**
+ * Find the enclosing StartComposer's `[data-coding-start-places]` ("Work on <project> in <folder>") row and mount a
+ * dedicated inline slot at its end so the Side agent toggle sits right next to the folder picker.
+ */
+function useStartPlacesSlot(anchorRef: RefObject<HTMLSpanElement | null>): HTMLElement | null {
+	const [slot, setSlot] = useState<HTMLElement | null>(null);
+
+	useLayoutEffect(() => {
+		const anchor = anchorRef.current;
+		if (anchor === null) return;
+		const startRoot = anchor.closest("[data-coding-start-composer]");
+		if (startRoot === null) return;
+
+		let mount: HTMLElement | null = null;
+		const attach = () => {
+			const places = startRoot.querySelector<HTMLElement>("[data-coding-start-places]");
+			if (places === null) return false;
+			if (mount !== null && mount.parentElement === places) return true;
+			mount?.remove();
+			mount = document.createElement("span");
+			mount.className = "pasky-side-agent-where-slot";
+			places.append(mount);
+			setSlot(mount);
+			return true;
+		};
+
+		attach();
+		const observer = new MutationObserver(() => {
+			if (mount === null || !mount.isConnected) attach();
+		});
+		observer.observe(startRoot, { childList: true, subtree: true });
+
+		return () => {
+			observer.disconnect();
+			mount?.remove();
+			mount = null;
+			setSlot(null);
+		};
+	}, [anchorRef]);
+
+	return slot;
+}
+
+/** Mounted in every composer's `below` slot; renders only on the new-session start screen. */
 export function StartTogglePart({ where, focus }: ComposerButtonProps) {
 	if (where.session !== undefined) return null;
 	return <StartToggleButton focus={focus} workspace={where.workspace} />;
@@ -40,23 +91,44 @@ function StartToggleButton({ workspace, focus }: { readonly workspace: Workspace
 	const hold = useHeld(SideAgentDirectory, DIR_PARAMS, NO_READ);
 	const held = hold.kind === "ready" ? hold.held : undefined;
 	const api = held?.can.use;
-	const action = useAction(held);
+
+	const anchorRef = useRef<HTMLSpanElement | null>(null);
+	const whereSlot = useStartPlacesSlot(anchorRef);
+
+	// Separate action handles so load, save, and hint calls never collide on single-flight `busy`.
+	const loadAction = useAction(held);
+	const saveAction = useAction(held);
+	const hintAction = useAction(held);
+	const loadRunRef = useRef(loadAction.run);
+	loadRunRef.current = loadAction.run;
+	const saveRunRef = useRef(saveAction.run);
+	saveRunRef.current = saveAction.run;
+	const hintRunRef = useRef(hintAction.run);
+	hintRunRef.current = hintAction.run;
 
 	const [enabled, setEnabled] = useState(false);
 	const [loadedWorkspace, setLoadedWorkspace] = useState<WorkspaceId | undefined>(undefined);
-	const buttonRef = useRef<HTMLButtonElement>(null);
 	const enabledRef = useRef(enabled);
 	enabledRef.current = enabled;
 
-	// Load remembered per-project toggle state whenever `workspace` changes.
+	// Monotonic mutation counter per workspace: prevents stale `getToggle` or earlier `setToggle` responses from
+	// overwriting a newer user press, and coalesces rapid Cmd+S presses cleanly.
+	const mutationSeqRef = useRef(0);
+	const pendingDesiredRef = useRef<boolean | undefined>(undefined);
+	const flushingRef = useRef(false);
+
+	// Load remembered per-project toggle state ONLY when `workspace` or `api` readiness changes.
 	useEffect(() => {
 		if (api === undefined) return;
 		let cancelled = false;
-		void action
-			.run((ctx) => api.getToggle({ workspace }, ctx))
+		const seqAtStart = ++mutationSeqRef.current;
+		pendingDesiredRef.current = undefined;
+		void loadRunRef
+			.current((ctx) => api.getToggle({ workspace }, ctx))
 			.then((res) => {
-				if (cancelled) return;
+				if (cancelled || mutationSeqRef.current !== seqAtStart) return;
 				if (res.kind === "done") {
+					enabledRef.current = res.value.enabled;
 					setEnabled(res.value.enabled);
 					setLoadedWorkspace(workspace);
 				}
@@ -64,52 +136,61 @@ function StartToggleButton({ workspace, focus }: { readonly workspace: Workspace
 		return () => {
 			cancelled = true;
 		};
-	}, [api, workspace, action]);
+	}, [api, workspace]);
+
+	const flushSaves = useCallback(
+		async (targetWorkspace: WorkspaceId) => {
+			if (flushingRef.current || api === undefined) return;
+			flushingRef.current = true;
+			try {
+				while (pendingDesiredRef.current !== undefined) {
+					const desired = pendingDesiredRef.current;
+					pendingDesiredRef.current = undefined;
+					const seq = mutationSeqRef.current;
+					const res = await saveRunRef.current((ctx) =>
+						api.setToggle({ workspace: targetWorkspace, enabled: desired }, ctx),
+					);
+					if (res.kind === "failed" && mutationSeqRef.current === seq) {
+						enabledRef.current = !desired;
+						setEnabled(!desired);
+					} else if (res.kind === "done" && mutationSeqRef.current === seq) {
+						enabledRef.current = res.value.enabled;
+						setEnabled(res.value.enabled);
+					}
+				}
+			} finally {
+				flushingRef.current = false;
+			}
+		},
+		[api],
+	);
 
 	const toggle = useCallback(() => {
 		if (api === undefined) return;
 		const next = !enabledRef.current;
+		enabledRef.current = next;
+		mutationSeqRef.current++;
 		setEnabled(next);
-		void action
-			.run((ctx) => api.setToggle({ workspace, enabled: next }, ctx))
-			.then((res) => {
-				if (res.kind === "done") setEnabled(res.value.enabled);
-				else setEnabled(!next);
-			});
+		pendingDesiredRef.current = next;
+		void flushSaves(workspace);
 		focus();
-	}, [api, workspace, action, focus]);
+	}, [api, workspace, flushSaves, focus]);
 
-	// Register `Cmd+S` / `Ctrl+S` through Pi Roam's command system.
+	// Single authoritative key handler via Pi Roam's command dispatcher (`keys: ["mod+s"]`).
 	useCommand(ToggleSideAgent, api !== undefined ? toggle : undefined);
-
-	// Capture `Cmd+S` / `Ctrl+S` directly on window while this start screen is mounted so the browser's native
-	// Save Page dialog never opens even when focus is inside the contenteditable composer input.
-	useEffect(() => {
-		if (api === undefined) return;
-		const onKeyDown = (event: KeyboardEvent) => {
-			const mod = IS_MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
-			if (!mod || event.altKey || event.shiftKey) return;
-			if (event.key.toLowerCase() !== "s") return;
-			event.preventDefault();
-			event.stopPropagation();
-			toggle();
-		};
-		window.addEventListener("keydown", onKeyDown, true);
-		return () => window.removeEventListener("keydown", onKeyDown, true);
-	}, [api, toggle]);
 
 	// Non-blockingly capture the prompt text right before StartComposer submits so the allocated branch gets a
 	// descriptive kebab-case slug instead of a generic fallback.
 	useEffect(() => {
 		if (api === undefined) return;
-		const composer = buttonRef.current?.closest("[data-composer]") ?? null;
+		const composer = anchorRef.current?.closest("[data-composer]") ?? null;
 		if (composer === null) return;
 
 		const sendHint = () => {
 			if (!enabledRef.current) return;
 			const hint = readComposerDraftText(composer);
 			if (hint.length === 0) return;
-			void action.run((ctx) => api.setPendingHint({ workspace, hint }, ctx));
+			void hintRunRef.current((ctx) => api.setPendingHint({ workspace, hint }, ctx));
 		};
 
 		const onKeyDown = (event: Event) => {
@@ -132,40 +213,45 @@ function StartToggleButton({ workspace, focus }: { readonly workspace: Workspace
 			composer.removeEventListener("keydown", onKeyDown, true);
 			composer.removeEventListener("pointerdown", onPointerDown, true);
 		};
-	}, [api, workspace, action]);
-
-	if (api === undefined) return null;
+	}, [api, workspace]);
 
 	const shortcutLabel = IS_MAC ? "⌘S" : "Ctrl+S";
 	const tooltip = enabled ? t("toggleTooltipOn") : t("toggleTooltipOff");
 
+	const pill =
+		api === undefined ? null : (
+			<Tooltip.Root>
+				<Tooltip.Trigger
+					render={
+						<button
+							aria-label={t("toggleCommand")}
+							aria-pressed={enabled}
+							className="pasky-side-agent-toggle"
+							data-active={enabled ? "true" : "false"}
+							data-pasky-side-agent-toggle={loadedWorkspace === workspace ? "ready" : "loading"}
+							onClick={toggle}
+							type="button"
+						>
+							<span className="pasky-side-agent-toggle-icon">
+								<CallSplitIcon />
+							</span>
+							<span>{t("togglePill")}</span>
+							<span className="pasky-side-agent-toggle-kbd">{shortcutLabel}</span>
+						</button>
+					}
+				/>
+				<Tooltip.Portal>
+					<Tooltip.Positioner sideOffset={6}>
+						<Tooltip.Popup>{tooltip}</Tooltip.Popup>
+					</Tooltip.Positioner>
+				</Tooltip.Portal>
+			</Tooltip.Root>
+		);
+
 	return (
-		<Tooltip.Root>
-			<Tooltip.Trigger
-				render={
-					<button
-						aria-label={t("toggleCommand")}
-						aria-pressed={enabled}
-						className="pasky-side-agent-toggle"
-						data-active={enabled ? "true" : "false"}
-						data-pasky-side-agent-toggle={loadedWorkspace === workspace ? "ready" : "loading"}
-						onClick={toggle}
-						ref={buttonRef}
-						type="button"
-					>
-						<span className="pasky-side-agent-toggle-icon">
-							<CallSplitIcon />
-						</span>
-						<span>{t("togglePill")}</span>
-						<span className="pasky-side-agent-toggle-kbd">{shortcutLabel}</span>
-					</button>
-				}
-			/>
-			<Tooltip.Portal>
-				<Tooltip.Positioner sideOffset={6}>
-					<Tooltip.Popup>{tooltip}</Tooltip.Popup>
-				</Tooltip.Positioner>
-			</Tooltip.Portal>
-		</Tooltip.Root>
+		<>
+			<span aria-hidden="true" ref={anchorRef} style={{ display: "none" }} />
+			{whereSlot !== null ? (pill === null ? null : createPortal(pill, whereSlot)) : pill}
+		</>
 	);
 }

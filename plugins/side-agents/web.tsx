@@ -32,7 +32,7 @@ export default defineFacet((_host, self) => {
 	});
 
 	composerPart(self, {
-		slot: "footer",
+		slot: "below",
 		part: sideAgentsPlugin.id("start-toggle"),
 		component: StartTogglePart,
 	});
