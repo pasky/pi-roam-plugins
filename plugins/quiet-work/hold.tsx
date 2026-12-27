@@ -48,11 +48,13 @@ export function QuietWorkHold() {
 		};
 	}, [enabled, recess]);
 
-	const tickLabel = t("edgeTickLabel");
+	const finalLabel = t("tickFinalLabel");
+	const noteLabel = t("tickNoteLabel");
+	const userLabel = t("tickUserLabel");
 	useEffect(() => {
 		if (edgeTick !== "on") return;
-		return observeTranscriptEdgeTicks({ label: tickLabel });
-	}, [edgeTick, tickLabel]);
+		return observeTranscriptEdgeTicks({ final: finalLabel, note: noteLabel, user: userLabel });
+	}, [edgeTick, finalLabel, noteLabel, userLabel]);
 
 	useCommand(ToggleQuietWork, () => action.run((ctx) => setEnabled(enabled === "on" ? "off" : "on", ctx)));
 	useCommand(JumpToLastResponse, () => {

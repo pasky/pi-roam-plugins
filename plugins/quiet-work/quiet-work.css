@@ -1,58 +1,77 @@
 /*
- * Unlayered transcript styles for `pasky.quiet-work`:
- * - Indents committed & streaming thoughts under a quiet vertical rule so they don't share the flush-left margin of answers.
- * - Frames inline tool call previews (`[data-inline-call]`) into quiet surface cards and softens bold ticker verbs.
- * - Optionally applies a gentle recess (opacity 0.85 -> 1 on hover/focus) to thought & tool rows ONLY;
- *   intermediate (`note`) and final (`final`) assistant responses always stay at full contrast.
- * - Styles the clickable scrollbar edge tick marking the latest final response (overlaid on the existing scrollbar edge,
- *   never doubling it).
+ * Minimal targeted transcript CSS for `pasky.quiet-work`:
+ * 1. Indents committed & streaming thoughts under a quiet 1px rule and drops Elanor's permanent grey bar on open
+ *    Thought headers (hover feedback stays intact).
+ * 2. Turns inline tool previews (`[data-inline-call]`) into single flat dark cards matching the demo — no grey
+ *    box-inside-a-box — with the step header fused cleanly on top when aligned, and softened syntax saturation until hover.
+ * 3. Gently recesses thought & tool rows (`opacity: 0.85` -> `1` on hover/focus); intermediate (`note`) and final
+ *    (`final`) assistant responses always stay untouched at full contrast.
+ * 4. Overlays clickable scrollbar edge ticks for all responses (mint = final, soft blue = intermediate note) and
+ *    user messages (subtle neutral tick) directly on the existing scrollbar track without doubling it.
  */
 
 :root {
-	--pasky-quiet-tick-color: oklch(55% 0.13 158.68);
-	--pasky-quiet-tick-glow: color-mix(in oklch, var(--pasky-quiet-tick-color) 35%, transparent);
+	--pasky-quiet-final-color: oklch(55% 0.13 158.68);
+	--pasky-quiet-final-glow: color-mix(in oklch, var(--pasky-quiet-final-color) 35%, transparent);
+	--pasky-quiet-note-color: oklch(56% 0.11 235);
+	--pasky-quiet-user-color: oklch(62% 0 0);
 	--pasky-quiet-rule-color: color-mix(in oklch, var(--semantic-color-border-secondary) 85%, transparent);
+	--pasky-quiet-card-border: color-mix(in oklch, var(--semantic-color-border-secondary) 72%, transparent);
+	--pasky-quiet-card-head: color-mix(in oklch, var(--semantic-color-background-surface) 92%, black);
 }
 
 :root[data-color-scheme="dark"] {
-	--pasky-quiet-tick-color: oklch(86% 0.085 158.68);
-	--pasky-quiet-tick-glow: color-mix(in oklch, var(--pasky-quiet-tick-color) 48%, transparent);
+	--pasky-quiet-final-color: oklch(86% 0.085 158.68);
+	--pasky-quiet-final-glow: color-mix(in oklch, var(--pasky-quiet-final-color) 45%, transparent);
+	--pasky-quiet-note-color: oklch(75% 0.085 235);
+	--pasky-quiet-user-color: oklch(52% 0 0);
 }
 
 @media (prefers-color-scheme: dark) {
 	:root:not([data-color-scheme]) {
-		--pasky-quiet-tick-color: oklch(86% 0.085 158.68);
-		--pasky-quiet-tick-glow: color-mix(in oklch, var(--pasky-quiet-tick-color) 48%, transparent);
+		--pasky-quiet-final-color: oklch(86% 0.085 158.68);
+		--pasky-quiet-final-glow: color-mix(in oklch, var(--pasky-quiet-final-color) 45%, transparent);
+		--pasky-quiet-note-color: oklch(75% 0.085 235);
+		--pasky-quiet-user-color: oklch(52% 0 0);
 	}
 }
 
-/* Give final answers breathing room below the transcript's top fade when scrolled into view. */
-[data-transcript-answer="final"],
-[data-row-key]:has([data-transcript-answer="final"]) {
+/* Give jumped-to rows breathing room below the transcript's top fade. */
+[data-transcript-answer],
+[data-transcript-user],
+[data-row-key]:has([data-transcript-answer]),
+[data-row-key]:has([data-transcript-user]) {
 	scroll-margin-block-start: 48px;
 }
 
-/* Subtle arrival pulse when jumping to the start of the latest final response. */
 @keyframes pasky-quiet-jump-pulse {
 	0% {
-		box-shadow: 0 0 0 0 var(--pasky-quiet-tick-glow);
+		box-shadow: 0 0 0 0 var(--pasky-quiet-final-glow);
 	}
 	35% {
-		box-shadow: 0 0 0 4px color-mix(in oklch, var(--pasky-quiet-tick-color) 24%, transparent);
+		box-shadow: 0 0 0 4px color-mix(in oklch, var(--pasky-quiet-final-color) 24%, transparent);
 	}
 	100% {
 		box-shadow: 0 0 0 0 transparent;
 	}
 }
 
-[data-transcript-answer="final"][data-pasky-jump-pulse] {
+[data-pasky-jump-pulse] {
 	border-radius: var(--semantic-dimension-radius-small, 6px);
 	animation: pasky-quiet-jump-pulse 750ms ease-out;
 }
 
 /* ==========================================================================
-   1. Indented, quietly ruled thoughts (committed ThoughtRow + streaming detail)
+   1. Indented, quietly ruled thoughts & no permanent grey bar on open Thought
    ========================================================================== */
+
+:root[data-pasky-quiet-work="on"] [data-transcript-thought-row][aria-expanded="true"] {
+	--semantic-color-background-fill-ghost-neutral-active: transparent;
+}
+
+:root[data-pasky-quiet-work="on"] [data-transcript-thought-row][aria-expanded="true"]:before {
+	outline: none;
+}
 
 :root[data-pasky-quiet-work="on"] [data-row-key]:has([data-transcript-thought-row]) > * > :nth-child(2) > *,
 :root[data-pasky-quiet-work="on"] [data-transcript-thought] {
@@ -65,14 +84,14 @@
 }
 
 /* ==========================================================================
-   2. Quiet framed inline tool previews & calmer step ticker lines
+   2. Single flat dark framed cards for inline tool calls (no box-in-box)
    ========================================================================== */
 
 :root[data-pasky-quiet-work="on"] [data-transcript-step-row],
 :root[data-pasky-quiet-work="on"] [data-transcript-activity] {
 	--semantic-color-text-primary: color-mix(
 		in oklch,
-		var(--semantic-color-text-secondary) 40%,
+		var(--semantic-color-text-secondary) 42%,
 		var(--semantic-color-text-primary)
 	);
 }
@@ -82,24 +101,14 @@
 	--semantic-color-text-primary: inherit;
 }
 
-/* Pair a step header line tightly with its inline results row immediately below it. */
-:root[data-pasky-quiet-work="on"]
-	[data-row-key]:has([data-transcript-step-row]):has(+ [data-row-key] [data-transcript-results]) {
-	padding-block-end: 2px;
-}
-
-:root[data-pasky-quiet-work="on"]
-	[data-row-key]:has([data-transcript-step-row])
-	+ [data-row-key]:has([data-transcript-results]) {
-	padding-block-start: 2px;
-}
-
-/* Quiet bordered surface frame around inline-calls previews (bash, codemode, edit, write). */
+/* Remove the bright grey inner CodeSnippet slab by pointing its fill token at the card surface. */
 :root[data-pasky-quiet-work="on"] [data-transcript-results] [data-inline-call] {
+	--semantic-color-background-fill-secondary: var(--semantic-color-background-surface);
 	background: var(--semantic-color-background-surface);
-	border: 1px solid color-mix(in oklch, var(--semantic-color-border-secondary) 75%, transparent);
+	border: 1px solid var(--pasky-quiet-card-border);
 	border-radius: var(--semantic-dimension-radius-medium, 8px);
-	padding: 8px 10px;
+	overflow: hidden;
+	gap: 0;
 	transition: border-color 150ms ease;
 }
 
@@ -107,14 +116,95 @@
 	border-color: var(--semantic-color-border-secondary);
 }
 
-/* Soften loud syntax colors inside inline tool previews until hovered/focused. */
-:root[data-pasky-quiet-work="on"] [data-transcript-results] [data-inline-call] pre {
-	filter: saturate(0.6) brightness(0.95);
+:root[data-pasky-quiet-work="on"] [data-transcript-results] [data-inline-call] [data-code-snippet] {
+	border-radius: 0;
+}
+
+:root[data-pasky-quiet-work="on"] [data-transcript-results] [data-inline-call] [data-code-snippet] pre {
+	padding-block: 7px;
+	padding-inline: 11px;
+	filter: saturate(0.55) brightness(0.94);
 	transition: filter 150ms ease;
 }
 
-:root[data-pasky-quiet-work="on"] [data-transcript-results] [data-inline-call]:is(:hover, :focus-within) pre {
+:root[data-pasky-quiet-work="on"]
+	[data-transcript-results]
+	[data-inline-call]:is(:hover, :focus-within)
+	[data-code-snippet]
+	pre {
 	filter: none;
+}
+
+/* Compact header labels & bottom controls inside the flat card. */
+:root[data-pasky-quiet-work="on"] [data-transcript-results] [data-inline-call] section + section {
+	border-block-start: 1px solid color-mix(in oklch, var(--semantic-color-border-secondary) 45%, transparent);
+}
+
+:root[data-pasky-quiet-work="on"]
+	[data-transcript-results]
+	[data-inline-call]
+	section
+	> span:first-child:not([data-code-snippet]) {
+	padding: 5px 11px 0;
+	margin-block-end: 0;
+}
+
+:root[data-pasky-quiet-work="on"]
+	[data-transcript-results]
+	[data-inline-call]
+	section
+	> div:last-child:not([data-code-snippet]) {
+	padding: 2px 11px 5px;
+	margin-block-start: 0;
+	border-block-start: 1px solid color-mix(in oklch, var(--semantic-color-border-secondary) 40%, transparent);
+}
+
+/* Fuse a step header row onto its immediately following inline card (skipping widened nowrap rows). */
+:root[data-pasky-quiet-work="on"]
+	[data-row-key]:has([data-transcript-step-row]):has(
+		+ [data-row-key]:has([data-transcript-results] [data-inline-call]):not(:has([data-inline-wide]))
+	) {
+	padding-block-end: 0;
+}
+
+:root[data-pasky-quiet-work="on"]
+	[data-row-key]:has([data-transcript-step-row]):has(
+		+ [data-row-key]:has([data-transcript-results] [data-inline-call]):not(:has([data-inline-wide]))
+	)
+	[data-transcript-step-row] {
+	block-size: 32px;
+	padding-inline: 11px;
+	background: var(--pasky-quiet-card-head);
+	border: 1px solid var(--pasky-quiet-card-border);
+	border-end-start-radius: 0;
+	border-end-end-radius: 0;
+	border-start-start-radius: var(--semantic-dimension-radius-medium, 8px);
+	border-start-end-radius: var(--semantic-dimension-radius-medium, 8px);
+	font-size: 0.78rem;
+}
+
+:root[data-pasky-quiet-work="on"]
+	[data-row-key]:has([data-transcript-step-row]):has(
+		+ [data-row-key]:has([data-transcript-results] [data-inline-call]):not(:has([data-inline-wide]))
+	)
+	[data-transcript-step-row]::before {
+	inset: 0;
+	border-radius: inherit;
+}
+
+:root[data-pasky-quiet-work="on"]
+	[data-row-key]:has([data-transcript-step-row])
+	+ [data-row-key]:has([data-transcript-results] [data-inline-call]):not(:has([data-inline-wide])) {
+	padding-block-start: 0;
+}
+
+:root[data-pasky-quiet-work="on"]
+	[data-row-key]:has([data-transcript-step-row])
+	+ [data-row-key]:has([data-transcript-results] [data-inline-call]):not(:has([data-inline-wide]))
+	[data-inline-call] {
+	border-block-start: 0;
+	border-start-start-radius: 0;
+	border-start-end-radius: 0;
 }
 
 /* ==========================================================================
@@ -145,12 +235,11 @@
 }
 
 /* ==========================================================================
-   4. Scrollbar edge tick overlay (sits over existing scrollbar; zero extra track)
+   4. Scrollbar edge ticks overlay (overlaid on existing scrollbar; zero extra track)
    ========================================================================== */
 
 [data-pasky-edge-tick-rail] {
 	position: absolute;
-	inset-block: 6px;
 	inset-inline-end: 0;
 	z-index: 2;
 	pointer-events: none;
@@ -159,42 +248,57 @@
 	user-select: none;
 }
 
-[data-pasky-edge-tick="latest"] {
+[data-pasky-edge-tick] {
 	position: absolute;
 	inset-inline: 0;
 	margin-inline: auto;
-	inline-size: 4px;
 	padding: 0;
 	border: 0;
 	border-radius: 999px;
-	background: var(--pasky-quiet-tick-color);
-	box-shadow: 0 0 6px var(--pasky-quiet-tick-glow);
-	opacity: 0.82;
 	pointer-events: auto;
 	cursor: pointer;
 	transition:
-		opacity 140ms ease,
-		inline-size 140ms ease,
-		box-shadow 140ms ease;
+		opacity 120ms ease,
+		inline-size 120ms ease;
 }
 
-/* Generous invisible click target around the thin 4px bar without obstructing the rest of the scrollbar. */
-[data-pasky-edge-tick="latest"]::after {
+[data-pasky-edge-tick]::after {
 	content: "";
 	position: absolute;
-	inset: -4px -5px;
+	inset: -3px -5px;
 }
 
-[data-pasky-edge-tick="latest"]:hover,
-[data-pasky-edge-tick="latest"]:focus-visible {
+[data-pasky-edge-tick="final"] {
+	inline-size: 4px;
+	background: var(--pasky-quiet-final-color);
+	box-shadow: 0 0 5px var(--pasky-quiet-final-glow);
+	opacity: 0.85;
+	z-index: 3;
+}
+
+[data-pasky-edge-tick="note"] {
+	inline-size: 3.5px;
+	background: var(--pasky-quiet-note-color);
+	opacity: 0.72;
+	z-index: 2;
+}
+
+[data-pasky-edge-tick="user"] {
+	inline-size: 4px;
+	background: var(--pasky-quiet-user-color);
+	opacity: 0.65;
+	z-index: 1;
+}
+
+[data-pasky-edge-tick]:hover,
+[data-pasky-edge-tick]:focus-visible {
 	opacity: 1;
 	inline-size: 6px;
-	box-shadow: 0 0 10px var(--pasky-quiet-tick-glow);
 	outline: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-	[data-transcript-answer="final"][data-pasky-jump-pulse] {
+	[data-pasky-jump-pulse] {
 		animation: none;
 	}
 }
