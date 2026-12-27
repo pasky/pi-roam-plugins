@@ -14,6 +14,12 @@ Personal plugins for [Pi Roam](https://pi.dev), organized as a single Chord mult
 | [`auto-open-things`](plugins/auto-open-things/README.md) | `pasky.auto-open-things` | Automatically opens new HTML widgets, canvas boards, and markdown documents beside the chat on desktop when you view or switch back to a session | — |
 | [`keyboard-flow`](plugins/keyboard-flow/README.md) | `pasky.keyboard-flow` | Keeps focus in the chat prompt when returning to the transcript, scrolls the transcript with `PageUp`/`PageDown` from the prompt, and adds a smart single-terminal toggle command | — |
 | [`modes`](plugins/modes/README.md) | `pasky.modes` | Preset model + thinking modes with `Ctrl+Space` cycling across start screen/sessions/subagents, subtle composer color cues, `@mode` mentions, and subagent mode resolution | — |
+| [`compaction`](plugins/compaction/README.md) | `pasky.compaction` | Per-model compaction overrides (`reserveTokens`, `keepRecentTokens`, `backgroundTokens`) with context-window safety guards, seeded for 1M-context Codex Astra | — |
+| [`sequential-file-tools`](plugins/sequential-file-tools/README.md) | `pasky.sequential-file-tools` | Marks `read`, `edit`, and `write` as `executionMode: "sequential"` so mixed file/bash batches run in order without racing while `bash`-only batches stay parallel | — |
+| [`review`](plugins/review/README.md) | `pasky.review` | Cross-lab git change review (`Cmd+K` **Review changes…** + main-agent `review` tool) using native subagents with `pasky.modes` resolution | — |
+| [`cache-ttl`](plugins/cache-ttl/README.md) | `pasky.cache-ttl` | Live prompt-cache TTL countdown in the composer footer plus toggleable inline notices for cache misses, cache warming, compaction costs, and reasoning drops | — |
+| [`mood`](plugins/mood/README.md) | `pasky.mood` | Surfaces the model's functional emotional state via `<mood>X</mood>` tags rendered natively inline and echoed as a live composer footer badge | — |
+| [`subscriptions`](plugins/subscriptions/README.md) | `pasky.subscriptions` | Shows provider subscription quotas, pace/forecasts, reset timers, and prepaid balances (Codex, Radius, Anthropic OAuth, etc.) in the sidebar, footer ring, and session pane (vendored from `rcarmo/pi-roam-plugins`) | — |
 
 ## Install on a Pi
 

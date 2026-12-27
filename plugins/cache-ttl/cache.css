@@ -1,0 +1,37 @@
+.pasky-cache-ttl,
+.pasky-cache-notices {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	letter-spacing: var(--semantic-typography-ui-tertiary-letter-spacing);
+	font-variant-numeric: tabular-nums;
+}
+
+.pasky-cache-ttl {
+	white-space: nowrap;
+	padding-inline: 3px;
+}
+
+.pasky-cache-ttl[data-low="true"] {
+	color: var(--semantic-color-text-warning);
+}
+
+.pasky-cache-notices {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
+}
+
+.pasky-cache-notices > span {
+	padding: 2px 6px;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-fill-secondary);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.pasky-cache-notices > span:not([data-kind="cacheWarming"]) {
+	box-shadow: inset 2px 0 color-mix(in srgb, var(--semantic-color-text-warning) 50%, transparent);
+}

@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "pasky.cache-ttl",
+	"title": "Cache TTL and notices",
+	"version": "0.1.0",
+	"description": "An idle prompt-cache countdown and quiet composer notices for cache misses, warming, compaction costs and dropped reasoning.",
+	"requires": ["pi.harness", "pi.preferences", "pi.providers", "pi.transcript"]
+}

@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "pasky.compaction",
+	"version": "0.1.0",
+	"title": "Compaction policy",
+	"description": "Per-model compaction overrides (reserveTokens, keepRecentTokens, backgroundTokens) with safe context-window guards, seeded for 1M-context models.",
+	"requires": ["pi.harness", "pi.providers", "pi.sessions"]
+}

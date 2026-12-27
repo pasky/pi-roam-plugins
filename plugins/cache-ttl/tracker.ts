@@ -1,0 +1,198 @@
+import type { Context, FollowObserver } from "@earendil-works/pi-roam/v1";
+import type {
+	AgentState,
+	AssistantMessage,
+	EntryRecord,
+	LiveState,
+	UsageState,
+} from "@earendil-works/pi-roam/v1/worker";
+import type { Notice, Status } from "./contract.ts";
+import {
+	baseline,
+	type CacheModel,
+	cacheMiss,
+	type Drop,
+	droppedReasoning,
+	formatCompaction,
+	formatDrop,
+	formatWarm,
+	lifetime,
+	type Previous,
+	promptTokens,
+} from "./logic.ts";
+
+type Ledger = UsageState["models"];
+/** Durable selects a provider thing id, but pi-ai replies (including warms) carry the native provider id. */
+export type Request = { provider: string; model: string; settings: CacheModel };
+
+/** A commit's facts for one conversation. Durable makes no ordering promise within the commit. */
+export type Changes = {
+	live?: LiveState;
+	agent?: AgentState;
+	ledger?: Ledger;
+	usageOnly?: boolean;
+	entries?: EntryRecord[];
+	compaction?: { id: number; terminal: boolean };
+};
+
+/** Spend outside assistant entries: the caller checks the other writes in the same commit before attributing it. */
+function spend(previous: Ledger, current: Ledger) {
+	const deltas = [];
+	for (const [key, usage] of Object.entries(current)) {
+		const before = previous[key];
+		if (before === usage) continue;
+		const prompt = promptTokens(usage) - (before ? promptTokens(before) : 0);
+		const output = usage.output - (before?.output ?? 0);
+		if (prompt + output <= 0) continue;
+		const cached = usage.cacheRead + usage.cacheWrite - (before?.cacheRead ?? 0) - (before?.cacheWrite ?? 0);
+		const cost = Math.max(0, usage.cost.total - (before?.cost.total ?? 0));
+		deltas.push({ key, prompt, output, cached, cost });
+	}
+	return deltas;
+}
+
+/** Worker-local, one per conversation. Keep no message content, stream partials or request bodies. */
+export class Tracker {
+	readonly observers = new Set<FollowObserver<Status>>();
+	request?: Request;
+	#busy: boolean | undefined;
+	#selected: string | undefined;
+	#ledger: Ledger | undefined;
+	#previous: Previous | undefined;
+	#drop: Drop;
+	#lastEntry = 0;
+	#entry: ReturnType<typeof cacheEntry>;
+	#warmCost = 0;
+	#compactions = new Map<number, { tokens: number; cost: number }>();
+	#notices: Notice[] = [];
+
+	status(): Status {
+		const entry = this.#entry;
+		if (!this.#busy && entry && entry.key === this.#selected) {
+			return { countdown: { expires: entry.expires, approximate: entry.approximate }, notices: this.#notices };
+		}
+		return { notices: this.#notices };
+	}
+
+	/** The worker may start on a session with history. Never replace a commit received during the reads. */
+	seed(live: LiveState | undefined, agent: AgentState | undefined, ledger: Ledger | undefined) {
+		this.#busy ??= busy(live);
+		this.#selected ??= selected(agent);
+		this.#ledger ??= ledger ?? {};
+	}
+
+	get needsHistory() {
+		return this.#lastEntry === 0;
+	}
+
+	/** Resume a bounded tail in entry order, silently: no popups for old billing events. */
+	resume(entries: readonly EntryRecord[], model: Request | undefined) {
+		if (!this.needsHistory) return;
+		for (const entry of entries) this.#record(entry, model, undefined);
+	}
+
+	commit(changes: Changes, now: number, context: Context) {
+		const { live, agent, ledger, entries, compaction } = changes;
+		// Stream partials and tool progress do not tick the UI.
+		if (!ledger && !entries && !compaction && !agent && busy(live) === this.#busy) return;
+		const before = this.observers.size ? this.status() : undefined;
+		if (live) this.#busy = busy(live);
+		if (agent) this.#selected = selected(agent);
+		const hasAnswer = entries?.some((entry) => entry.kind === "pi.assistant");
+		const deltas = ledger && this.#ledger && !hasAnswer ? spend(this.#ledger, ledger) : [];
+		if (ledger) this.#ledger = ledger;
+		if (compaction) {
+			// A non-blocking compaction can queue the summary for later. The task, not the summary entry,
+			// shares the usage commit. Count any charged retries too.
+			const sum = this.#compactions.get(compaction.id) ?? { tokens: 0, cost: 0 };
+			for (const delta of deltas) {
+				sum.tokens += delta.prompt + delta.output;
+				sum.cost += delta.cost;
+			}
+			if (compaction.terminal) {
+				this.#compactions.delete(compaction.id);
+				if (sum.tokens) this.#notice("compactionCosts", formatCompaction(sum.tokens, sum.cost), now);
+			} else if (sum.tokens) this.#compactions.set(compaction.id, sum);
+		} else if (changes.usageOnly && deltas.length === 1) {
+			// pi.providers writes only pi.usage for its one-token replays. No event or send timestamp is stored.
+			const delta = deltas[0]!;
+			const entry = this.#entry;
+			if (entry?.warm && entry.usageKey === delta.key && delta.cached > 0 && delta.output <= 1 && this.#previous) {
+				this.#previous = { ...this.#previous, timestamp: now, prompt: delta.prompt, reportedCache: true };
+				this.#entry = { ...entry, expires: now + entry.ttlMs };
+				this.#warmCost += delta.cost;
+				this.#notice("cacheWarming", formatWarm(this.#warmCost), now);
+			}
+		}
+		if (entries) {
+			for (const entry of entries) this.#record(entry, undefined, now);
+		}
+		if (!before) return;
+		const value = this.status();
+		if (
+			before.notices === value.notices &&
+			before.countdown?.expires === value.countdown?.expires &&
+			before.countdown?.approximate === value.countdown?.approximate
+		)
+			return;
+		for (const observer of this.observers)
+			observer.advance({ kind: "value", value, retired: false, ops: [["r", value]] }, context);
+	}
+
+	#notice(kind: Notice["kind"], text: string | undefined, at: number) {
+		if (text) this.#notices = [...this.#notices.filter((notice) => notice.kind !== kind), { kind, text, at }];
+	}
+
+	#record(entry: EntryRecord, recovered: Request | undefined, now: number | undefined) {
+		if (entry.id <= this.#lastEntry) return;
+		if (entry.head !== undefined) {
+			this.#lastEntry = entry.id;
+			this.#previous = undefined;
+			this.#entry = undefined;
+			this.#warmCost = 0;
+		}
+		if (entry.kind !== "pi.assistant") return;
+		const message = entry.model?.[0];
+		if (message?.role !== "assistant") return;
+		this.#lastEntry = entry.id;
+		const request = now === undefined ? recovered : this.request;
+		const matched = request?.model === message.model ? request : undefined;
+		const drop = droppedReasoning(message);
+		if (now !== undefined) {
+			this.#notice("cacheMisses", cacheMiss(this.#previous, message, matched?.settings.readPerMillion ?? 0), now);
+			this.#notice("reasoningDrops", formatDrop(drop, this.#drop), now);
+		}
+		this.#previous = baseline(message, this.#previous);
+		this.#drop = drop;
+		this.#warmCost = 0;
+		if (promptTokens(message.usage) > 0) {
+			this.#entry = cacheEntry(message, matched);
+		}
+	}
+}
+
+function selected(agent?: AgentState) {
+	return agent?.model && `${agent.model.provider}/${agent.model.modelId}`;
+}
+
+function busy(live?: LiveState) {
+	return !!(live?.run || live?.generation || live?.compactions?.length);
+}
+
+function cacheEntry(message: AssistantMessage, request?: Request) {
+	const settings = request?.settings;
+	const ttl = lifetime(
+		message.model,
+		settings ?? { providerType: message.provider, retention: "short", readPerMillion: 0 },
+	);
+	if (!ttl) return;
+	const at = message.timestamp + (ttl.approximate ? (message.durationMs ?? 0) : 0);
+	return {
+		key: `${request?.provider ?? message.provider}/${message.model}`,
+		usageKey: `${message.provider}/${message.model}`,
+		ttlMs: ttl.seconds * 1000,
+		approximate: ttl.approximate,
+		expires: at + ttl.seconds * 1000,
+		warm: settings?.warm === true && !!settings.promptCache && promptTokens(message.usage) > 0,
+	};
+}

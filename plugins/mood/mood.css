@@ -1,0 +1,9 @@
+/* One quiet, fixed-width cell beside the model picker. Leave the transcript's typography alone. */
+[data-pasky-mood] {
+	flex: none;
+	inline-size: 1.4em;
+	text-align: center;
+	font-size: 0.9375rem;
+	line-height: 1;
+	opacity: 0.86;
+}

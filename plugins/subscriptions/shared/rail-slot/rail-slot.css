@@ -1,0 +1,17 @@
+[data-pasky-rail-dock] {
+	display: flex;
+	flex-direction: column;
+	flex: none;
+	min-inline-size: 0;
+}
+
+[data-pasky-rail-dock]:empty,
+[data-pasky-rail-slot]:empty {
+	display: none;
+}
+
+[data-pasky-rail-slot] {
+	display: flex;
+	flex-direction: column;
+	min-inline-size: 0;
+}

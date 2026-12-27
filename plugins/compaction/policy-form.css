@@ -1,0 +1,58 @@
+.pasky-compaction-form {
+	display: flex;
+	flex-direction: column;
+	gap: 1.25rem;
+}
+
+.pasky-compaction-section {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+}
+
+.pasky-compaction-rules {
+	display: flex;
+	flex-direction: column;
+	gap: 0.45rem;
+}
+
+.pasky-compaction-rule,
+.pasky-compaction-defaults {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.45rem;
+}
+
+.pasky-compaction-input {
+	font: inherit;
+	font-size: 0.875rem;
+	padding: 0.35rem 0.5rem;
+	border-radius: 6px;
+	border: 1px solid var(--el-border, rgba(128, 128, 128, 0.3));
+	background: var(--el-surface, transparent);
+	color: inherit;
+}
+
+.pasky-compaction-match {
+	flex: 1 1 16rem;
+	min-width: 12rem;
+	font-family: var(--el-font-mono, monospace);
+}
+
+.pasky-compaction-num {
+	width: 7.5rem;
+	font-family: var(--el-font-mono, monospace);
+}
+
+.pasky-compaction-actions,
+.pasky-compaction-footer {
+	display: flex;
+	align-items: center;
+	gap: 0.6rem;
+}
+
+.pasky-compaction-saved {
+	font-size: 0.8125rem;
+	opacity: 0.7;
+}
