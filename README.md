@@ -13,6 +13,7 @@ Personal plugins for [Pi Roam](https://pi.dev), organized as a single Chord mult
 | [`quick-project`](plugins/quick-project/README.md) | `pasky.quick-project` | Adds a `Cmd+K` **Quick new project…** command that creates and opens a project directly from a folder path, auto-named from the folder with your default settings | — |
 | [`auto-open-things`](plugins/auto-open-things/README.md) | `pasky.auto-open-things` | Automatically opens new HTML widgets, canvas boards, and markdown documents beside the chat on desktop when you view or switch back to a session | — |
 | [`keyboard-flow`](plugins/keyboard-flow/README.md) | `pasky.keyboard-flow` | Keeps focus in the chat prompt when returning to the transcript, scrolls the transcript with `PageUp`/`PageDown` from the prompt, and adds a smart single-terminal toggle command | — |
+| [`modes`](plugins/modes/README.md) | `pasky.modes` | Preset model + thinking modes with `Ctrl+Space` cycling across start screen/sessions/subagents, subtle composer color cues, `@mode` mentions, and subagent mode resolution | — |
 
 ## Install on a Pi
 

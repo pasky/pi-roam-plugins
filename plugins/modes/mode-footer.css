@@ -1,0 +1,338 @@
+/*
+ * Composer footer mode pill, popover menu, and subtle composer box color cues for pasky.modes.
+ */
+
+/* --- Subtle composer box color cues (muted, balanced for both dark and light themes) --- */
+[data-composer][data-pasky-mode-color="mint"] {
+	--pasky-mode-accent: #4ecfa0;
+}
+[data-composer][data-pasky-mode-color="blue"] {
+	--pasky-mode-accent: #5b9cf5;
+}
+[data-composer][data-pasky-mode-color="violet"] {
+	--pasky-mode-accent: #a78bfa;
+}
+[data-composer][data-pasky-mode-color="amber"] {
+	--pasky-mode-accent: #e8b04a;
+}
+[data-composer][data-pasky-mode-color="rose"] {
+	--pasky-mode-accent: #eb7a8d;
+}
+[data-composer][data-pasky-mode-color="cyan"] {
+	--pasky-mode-accent: #49c5d8;
+}
+[data-composer][data-pasky-mode-color="emerald"] {
+	--pasky-mode-accent: #50c878;
+}
+[data-composer][data-pasky-mode-color="slate"] {
+	--pasky-mode-accent: #94a3b8;
+}
+
+[data-composer][data-pasky-mode-color] [data-composer-field] {
+	border-color: color-mix(in srgb, var(--pasky-mode-accent) 44%, var(--semantic-color-border-edge));
+	background: color-mix(in srgb, var(--pasky-mode-accent) 5%, var(--semantic-color-background-fill-secondary));
+	box-shadow: 0 0 0 1px color-mix(in srgb, var(--pasky-mode-accent) 14%, transparent);
+	transition:
+		border-color 150ms ease,
+		background-color 150ms ease,
+		box-shadow 150ms ease;
+}
+
+[data-composer][data-pasky-mode-color] [data-composer-field]:focus-within {
+	border-color: color-mix(in srgb, var(--pasky-mode-accent) 62%, var(--semantic-color-border-edge));
+	box-shadow: 0 0 0 1px color-mix(in srgb, var(--pasky-mode-accent) 24%, transparent);
+}
+
+/* --- Swatch color tokens shared by pill dot, popover list, and settings editor --- */
+[data-pasky-swatch="mint"] {
+	--pasky-swatch-color: #4ecfa0;
+}
+[data-pasky-swatch="blue"] {
+	--pasky-swatch-color: #5b9cf5;
+}
+[data-pasky-swatch="violet"] {
+	--pasky-swatch-color: #a78bfa;
+}
+[data-pasky-swatch="amber"] {
+	--pasky-swatch-color: #e8b04a;
+}
+[data-pasky-swatch="rose"] {
+	--pasky-swatch-color: #eb7a8d;
+}
+[data-pasky-swatch="cyan"] {
+	--pasky-swatch-color: #49c5d8;
+}
+[data-pasky-swatch="emerald"] {
+	--pasky-swatch-color: #50c878;
+}
+[data-pasky-swatch="slate"] {
+	--pasky-swatch-color: #94a3b8;
+}
+
+/* --- Footer mode pill trigger --- */
+.pasky-mode-anchor {
+	display: inline-flex;
+	align-items: center;
+	min-inline-size: 0;
+}
+
+.pasky-mode-trigger {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding-block: 3px;
+	padding-inline: 7px;
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: transparent;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+	letter-spacing: var(--semantic-typography-ui-secondary-letter-spacing);
+	cursor: pointer;
+	white-space: nowrap;
+	transition: background-color var(--semantic-transition-feedback);
+}
+
+.pasky-mode-trigger:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.pasky-mode-trigger:active {
+	background: var(--semantic-color-background-fill-ghost-neutral-active);
+}
+
+.pasky-mode-trigger:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+	outline-offset: 0;
+}
+
+.pasky-mode-trigger[data-custom="true"] {
+	color: var(--semantic-color-text-secondary);
+}
+
+.pasky-mode-dot {
+	inline-size: 7px;
+	block-size: 7px;
+	border-radius: 999px;
+	flex: none;
+	background: var(--pasky-swatch-color, var(--semantic-color-text-secondary));
+	opacity: 0.9;
+}
+
+.pasky-mode-dot[data-empty="true"] {
+	background: transparent;
+	box-shadow: inset 0 0 0 1.25px var(--semantic-color-text-secondary);
+	opacity: 0.65;
+}
+
+/* --- Footer popover menu --- */
+.pasky-mode-popup {
+	min-inline-size: 260px;
+	max-inline-size: min(360px, 92vw);
+	padding: 6px;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.pasky-mode-list {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	max-block-size: 280px;
+	overflow-y: auto;
+}
+
+.pasky-mode-item {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	inline-size: 100%;
+	padding: 6px 8px;
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: transparent;
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+	text-align: start;
+	cursor: pointer;
+	transition: background-color var(--semantic-transition-feedback);
+}
+
+.pasky-mode-item:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.pasky-mode-item[data-active="true"] {
+	background: var(--semantic-color-background-fill-secondary);
+}
+
+.pasky-mode-item-body {
+	display: flex;
+	flex-direction: column;
+	min-inline-size: 0;
+	flex: 1 1 auto;
+	gap: 1px;
+}
+
+.pasky-mode-item-top {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-inline-size: 0;
+}
+
+.pasky-mode-item-name {
+	font-weight: 500;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.pasky-mode-cycle-tag {
+	font-size: 10px;
+	line-height: 1.2;
+	padding: 1px 4px;
+	border-radius: 3px;
+	color: var(--semantic-color-text-secondary);
+	background: var(--semantic-color-background-fill-secondary);
+	opacity: 0.85;
+	flex: none;
+}
+
+.pasky-mode-item-model {
+	font-size: 11.5px;
+	color: var(--semantic-color-text-secondary);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.pasky-mode-check {
+	flex: none;
+	inline-size: 14px;
+	block-size: 14px;
+	color: var(--semantic-color-text-primary);
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.pasky-mode-empty {
+	padding: 8px;
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-secondary);
+}
+
+.pasky-mode-divider {
+	block-size: 1px;
+	margin-block: 4px;
+	background: var(--semantic-color-border-secondary);
+}
+
+.pasky-mode-action {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	inline-size: 100%;
+	padding: 6px 8px;
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	text-align: start;
+	cursor: pointer;
+}
+
+.pasky-mode-action:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+	color: var(--semantic-color-text-primary);
+}
+
+.pasky-mode-action svg {
+	inline-size: 15px;
+	block-size: 15px;
+	flex: none;
+}
+
+/* --- Inline "Save current as mode…" form inside the footer popover --- */
+.pasky-mode-save-form {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 6px 8px 4px;
+}
+
+.pasky-mode-save-input {
+	inline-size: 100%;
+	box-sizing: border-box;
+	padding: 6px 8px;
+	border: 1px solid var(--semantic-color-border-primary);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-canvas);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.pasky-mode-save-input:focus {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+	outline-offset: 0;
+}
+
+.pasky-mode-swatches {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	flex-wrap: wrap;
+}
+
+.pasky-mode-swatches-fieldset {
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.pasky-mode-swatch-btn {
+	inline-size: 18px;
+	block-size: 18px;
+	padding: 0;
+	border: 1.5px solid transparent;
+	border-radius: 999px;
+	background: var(--pasky-swatch-color, transparent);
+	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+}
+
+.pasky-mode-swatch-btn[data-none="true"] {
+	border-color: var(--semantic-color-border-primary);
+}
+
+.pasky-mode-swatch-btn[data-selected="true"] {
+	outline: 2px solid var(--semantic-color-text-primary);
+	outline-offset: 1px;
+}
+
+.pasky-mode-cycle-label {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-secondary);
+	cursor: pointer;
+	user-select: none;
+}
+
+.pasky-mode-save-buttons {
+	display: flex;
+	justify-content: flex-end;
+	gap: 6px;
+}
+
+.pasky-mode-save-error {
+	font-size: 12px;
+	color: var(--semantic-color-text-negative);
+}

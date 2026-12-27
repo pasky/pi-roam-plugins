@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "pasky.modes",
+	"title": "Modes",
+	"description": "Preset model + thinking modes with Ctrl+Space cycling, subtle composer color cues, @mode mentions, and subagent mode resolution.",
+	"version": "0.1.0",
+	"requires": ["pi.commands", "pi.harness", "pi.mentions", "pi.providers", "pi.sessions", "pi.transcript"]
+}

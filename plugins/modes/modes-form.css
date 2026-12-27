@@ -1,0 +1,87 @@
+/*
+ * Settings editor and Override-here make form for pasky.modes.modes.
+ */
+
+.pasky-modes-editor {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.pasky-modes-card {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 12px;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: var(--semantic-dimension-radius-medium, 8px);
+	background: var(--semantic-color-background-surface);
+}
+
+.pasky-modes-card-top {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-inline-size: 0;
+}
+
+.pasky-modes-name-input {
+	flex: 1 1 140px;
+	min-inline-size: 100px;
+	padding: 6px 8px;
+	border: 1px solid var(--semantic-color-border-primary);
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-canvas);
+	color: var(--semantic-color-text-primary);
+	font: var(--semantic-typography-ui-primary);
+	font-weight: 500;
+}
+
+.pasky-modes-name-input:focus {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+	outline-offset: 0;
+}
+
+.pasky-modes-card-actions {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	flex: none;
+}
+
+.pasky-modes-picker-row {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.pasky-modes-meta-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 10px;
+}
+
+.pasky-modes-footer-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.pasky-modes-footer-actions {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.pasky-modes-readonly-name {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	font: var(--semantic-typography-ui-primary);
+	font-weight: 500;
+}
