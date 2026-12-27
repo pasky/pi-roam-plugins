@@ -5,7 +5,7 @@
  * 2. Turns inline tool previews (`[data-inline-call]`) into single flat framed cards (cool-neutral paper in light mode,
  *    deep surface in dark mode) — no box-inside-a-box — with the step header fused cleanly on top when aligned, and
  *    softened syntax contrast until hover.
- * 3. Gently recesses thought & tool rows (`0.76` in light mode, `0.85` in dark mode -> `1` on hover/focus);
+ * 3. Gently recesses thought & tool rows (`0.66` in light mode, `0.85` in dark mode -> `1` on hover/focus);
  *    intermediate (`note`) and final (`final`) assistant responses always stay untouched at full contrast.
  * 4. Overlays clickable scrollbar edge ticks for all responses (mint = final, soft blue = intermediate note) and
  *    user messages (subtle neutral tick) directly on the existing scrollbar track without doubling it.
@@ -16,14 +16,14 @@
 	--pasky-quiet-final-glow: color-mix(in oklch, var(--pasky-quiet-final-color) 35%, transparent);
 	--pasky-quiet-note-color: oklch(56% 0.11 235);
 	--pasky-quiet-user-color: oklch(62% 0 0);
-	--pasky-quiet-rule-color: oklch(89% 0 0);
-	--pasky-quiet-thought-color: oklch(60% 0 0);
-	--pasky-quiet-step-color: oklch(53% 0 0);
+	--pasky-quiet-rule-color: oklch(90% 0 0);
+	--pasky-quiet-thought-color: oklch(64% 0 0);
+	--pasky-quiet-step-color: oklch(57% 0 0);
 	--pasky-quiet-card-bg: oklch(95.5% 0 0);
-	--pasky-quiet-card-border: oklch(89% 0 0);
+	--pasky-quiet-card-border: oklch(90% 0 0);
 	--pasky-quiet-card-head: oklch(93.5% 0 0);
-	--pasky-quiet-code-filter: saturate(0.45) contrast(0.84);
-	--pasky-quiet-recess-opacity: 0.76;
+	--pasky-quiet-code-filter: saturate(0.4) contrast(0.82);
+	--pasky-quiet-recess-opacity: 0.66;
 }
 
 :root[data-color-scheme="dark"] {

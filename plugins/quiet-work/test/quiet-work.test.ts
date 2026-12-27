@@ -73,7 +73,7 @@ test("quiet-work.css drops open Thought bar, flattens CodeSnippet inside inline-
 	assert.match(css, /--semantic-color-background-fill-secondary:\s*var\(--pasky-quiet-card-bg\)/);
 	assert.match(css, /--pasky-quiet-card-bg:\s*oklch\(95\.5% 0 0\)/);
 	assert.match(css, /--pasky-quiet-card-bg:\s*var\(--semantic-color-background-surface\)/);
-	assert.match(css, /--pasky-quiet-code-filter:\s*saturate\(0\.45\) contrast\(0\.84\)/);
+	assert.match(css, /--pasky-quiet-code-filter:\s*saturate\(0\.4\) contrast\(0\.82\)/);
 	assert.match(css, /--pasky-quiet-code-filter:\s*saturate\(0\.55\) brightness\(0\.94\)/);
 	assert.match(css, /\[data-pasky-edge-tick="final"\]/);
 	assert.match(css, /\[data-pasky-edge-tick="note"\]/);
