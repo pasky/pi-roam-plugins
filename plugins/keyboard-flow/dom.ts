@@ -94,8 +94,8 @@ export function pageScrollDelta(direction: "up" | "down", clientHeight: number):
 	return direction === "up" ? -step : step;
 }
 
-/** Scroll delta in pixels for ArrowUp at start / ArrowDown at end of the chat prompt. */
-export const ARROW_SCROLL_STEP = 64;
+/** Scroll delta in pixels for ArrowUp at start / ArrowDown at end of the chat prompt (matches Chrome's native arrow step). */
+export const ARROW_SCROLL_STEP = 40;
 
 /** Whether the collapsed caret inside `prompt` is at the very beginning of the chatbox. */
 export function isCaretAtStart(prompt: HTMLElement, selection: Selection | null): boolean {
@@ -213,6 +213,7 @@ export function scrollTranscriptAsReader(
 	pane: ParentNode,
 	delta: number,
 	key: "PageUp" | "PageDown",
+	behavior: ScrollBehavior = "instant",
 ): void {
 	// Non-bubbling keydown directly on the scroller satisfies PlainList's passive `listenToReader` without
 	// reaching window/document key dispatchers.
@@ -223,7 +224,7 @@ export function scrollTranscriptAsReader(
 		toEnd?.click();
 		return;
 	}
-	scroller.scrollBy({ top: delta, behavior: "instant" });
+	scroller.scrollBy({ top: delta, behavior });
 }
 
 /** Whether `target` is inside an interactive control (or the composer itself) within `paneBody`. */

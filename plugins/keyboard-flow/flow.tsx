@@ -502,7 +502,7 @@ export function KeyboardFlowController({ session, conversation }: SideCommandsPr
 				: up
 					? -ARROW_SCROLL_STEP
 					: ARROW_SCROLL_STEP;
-			scrollTranscriptAsReader(scroller, pane, delta, up ? "PageUp" : "PageDown");
+			scrollTranscriptAsReader(scroller, pane, delta, up ? "PageUp" : "PageDown", "smooth");
 		};
 
 		document.addEventListener("keydown", onKeyDown, { capture: true });

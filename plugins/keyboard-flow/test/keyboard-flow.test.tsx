@@ -233,14 +233,16 @@ it("scrolls with PageUp/PageDown (re-engaging follow mode) and ArrowUp at start 
 		);
 	});
 
-	// Empty prompt: ArrowUp scrolls up by ~64px, ArrowDown scrolls back down and re-engages follow mode.
+	// Empty prompt: ArrowUp scrolls up by ~40px smoothly, ArrowDown scrolls back down and re-engages follow mode.
 	const beforeArrow = scroller.scrollTop;
 	await page.user.keyboard("{ArrowUp}");
-	await waitFor(() => assert.ok(scroller.scrollTop < beforeArrow - 40, "ArrowUp at start of empty prompt scrolls up"));
+	await waitFor(() =>
+		assert.ok(scroller.scrollTop <= beforeArrow - 35, "ArrowUp at start of empty prompt scrolls up"),
+	);
 	const afterArrowUp = scroller.scrollTop;
 	await page.user.keyboard("{ArrowDown}");
 	await waitFor(() =>
-		assert.ok(scroller.scrollTop > afterArrowUp + 40, "ArrowDown at end of empty prompt scrolls down"),
+		assert.ok(scroller.scrollTop >= afterArrowUp + 35, "ArrowDown at end of empty prompt scrolls down"),
 	);
 
 	// Non-empty prompt with caret in the middle: ArrowUp/ArrowDown do NOT scroll the transcript.
@@ -253,7 +255,9 @@ it("scrolls with PageUp/PageDown (re-engaging follow mode) and ArrowUp at start 
 	sel.removeAllRanges();
 	sel.addRange(mid);
 	await page.user.keyboard("{PageUp}");
-	await waitFor(() => assert.ok(scroller.scrollTop < bottomTop - 100));
+	await waitFor(() => assert.ok(scroller.scrollTop <= bottomTop - 350));
+	// Let the smooth PageUp animation finish before snapshotting midScroll.
+	await new Promise((r) => setTimeout(r, 250));
 	const midScroll = scroller.scrollTop;
 	// Put caret back at offset 5 and press ArrowUp -> should NOT scroll!
 	mid.setStart(textNode, 5);
@@ -272,7 +276,7 @@ it("scrolls with PageUp/PageDown (re-engaging follow mode) and ArrowUp at start 
 	sel.addRange(startRange);
 	await page.user.keyboard("{ArrowUp}");
 	await waitFor(() =>
-		assert.ok(scroller.scrollTop < midScroll - 40, "ArrowUp at start of non-empty prompt scrolls up"),
+		assert.ok(scroller.scrollTop <= midScroll - 35, "ArrowUp at start of non-empty prompt scrolls up"),
 	);
 
 	// Put caret at end (offset 11) and press ArrowDown -> SHOULD scroll down!
@@ -284,6 +288,6 @@ it("scrolls with PageUp/PageDown (re-engaging follow mode) and ArrowUp at start 
 	sel.addRange(endRange);
 	await page.user.keyboard("{ArrowDown}");
 	await waitFor(() =>
-		assert.ok(scroller.scrollTop > afterStartUp + 40, "ArrowDown at end of non-empty prompt scrolls down"),
+		assert.ok(scroller.scrollTop >= afterStartUp + 35, "ArrowDown at end of non-empty prompt scrolls down"),
 	);
 });
