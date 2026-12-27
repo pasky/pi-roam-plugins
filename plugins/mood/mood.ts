@@ -2,7 +2,7 @@
 
 import type { AssistantMessage, EntryRecord } from "@earendil-works/pi-roam/v1/web";
 
-// Read both model tags (also inside Roam's emphasis) and the CLI's already styled Markdown. Only one emoji may
+// Read both model tags (bare, bracketed, or inside emphasis) and the CLI's already styled Markdown. Only one emoji may
 // occupy the footer, never arbitrary prose or content from an unclosed tag. Allow text-presentation symbols too.
 const MARKER = /<mood>([^<>]*)<\/mood>|\*\[([^\]\n<>]*)\]\*/g;
 const EMOJI = /^(?:\p{RGI_Emoji}|\p{Extended_Pictographic})$/v;

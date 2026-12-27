@@ -59,11 +59,12 @@ it("the Global switch adds and withdraws just mood_indicator between requests", 
 					assert.ok(worker.sections().has("senders"));
 					return worker.sections().get("mood_indicator");
 				};
-				const reply = "Done. *[<mood>🎉</mood>]*";
+				const reply = "Done. [<mood>🎉</mood>]";
 				const first = await ask(reply);
 				assert.ok(first);
 				assert.match(first, /^<mood_indicator>\n## Mood indicator/);
-				assert.match(first, /\*\[<mood>X<\/mood>\]\*/);
+				assert.match(first, /`\[<mood>X<\/mood>\]`/);
+				assert.doesNotMatch(first, /\*\[<mood>X<\/mood>\]\*/);
 				assert.match(first, /whenever your felt state shifts/);
 
 				// The same source goes to the footer and back into model context, never a display rewrite.

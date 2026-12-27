@@ -20,9 +20,10 @@ it("collects complete emoji in order, ignoring empty and malformed tags", () => 
 	assert.equal(latestMoodOf("<mood>🙂</mood>...<mood>😎</mood>"), "😎");
 });
 
-it("reads raw tags, Roam emphasis and already styled CLI markers in document order", () => {
+it("reads raw tags, bracketed markers and already styled CLI markers in document order", () => {
 	assert.equal(latestMoodOf("intro *[🧪]* middle *[🤨]* end *[🫡]*"), "🫡");
 	assert.equal(latestMoodOf("raw <mood>😀</mood> then styled *[🫡]*"), "🫡");
+	assert.deepEqual([...extractMoods("[<mood>🙂</mood>] here [<mood>✅</mood>]")], ["🙂", "✅"]);
 	assert.deepEqual([...extractMoods("*[<mood>🙂</mood>]* here *[<mood>✅</mood>]*")], ["🙂", "✅"]);
 });
 
@@ -43,7 +44,7 @@ it("reads text and thinking in order, never signatures, redacted blocks or tool 
 it("selects the most recent assistant mood across turns, not a quoted marker from a user", () => {
 	assert.equal(committedMood([]), undefined);
 	const first = fauxAssistantMessage("<mood>🙂</mood>");
-	const last = fauxAssistantMessage("Done. *[<mood>🎉</mood>]*");
+	const last = fauxAssistantMessage("Done. [<mood>🎉</mood>]");
 	assert.equal(
 		committedMood([
 			{ model: [first] },
@@ -59,27 +60,32 @@ function render(text: string, writing: boolean): string {
 	return renderToStaticMarkup(createElement(Markdown, { text, writing, breaks: true, allowedTags: githubTags }));
 }
 
-it("shows italic bracketed markers in one paragraph while writing and after commit", () => {
-	const answer = "*[<mood>🙂</mood>]* All tests pass. *[<mood>🎉</mood>]*";
-	for (const writing of [true, false]) {
-		const html = render(answer, writing);
-		assert.doesNotMatch(html, /mood/);
-		assert.match(html, /<em[^>]*>\[🙂\]<\/em> All tests pass\. <em[^>]*>\[🎉\]<\/em>/);
-		assert.equal(html.match(/<p\b/g)?.length, 1);
-	}
+it("shows upright bracketed markers in one paragraph while writing and after commit", () => {
+	const answer = "[<mood>🙂</mood>] All tests pass. [<mood>🎉</mood>]";
+	const finalHtml = render(answer, false);
+	assert.doesNotMatch(finalHtml, /mood|<em\b/);
+	assert.match(finalHtml, /\[🙂\] All tests .*pass\. \[🎉\]/);
+	assert.equal(finalHtml.match(/<p\b/g)?.length, 1);
+
+	const streamingHtml = render(`${answer} `, true);
+	assert.doesNotMatch(streamingHtml, /mood|<em\b/);
+	assert.match(streamingHtml, /\[🙂\] All tests pass\. \[🎉\]/);
+	assert.equal(streamingHtml.match(/<p\b/g)?.length, 1);
 });
 
 it("keeps the previous mood through every prefix of the streaming marker without flashing a tag", () => {
-	const before = "*[<mood>🙂</mood>]* then ";
-	const marker = "*[<mood>😤</mood>]*";
-	for (let i = 1; i < marker.length; i++) {
+	const before = "[<mood>🙂</mood>] then ";
+	const marker = "[<mood>😤</mood>]";
+	for (let i = 1; i <= marker.length; i++) {
 		const text = before + marker.slice(0, i);
 		const html = render(text, true);
-		assert.doesNotMatch(html, /mood|&lt;|😤/);
+		assert.doesNotMatch(html, /mood|&lt;|😤|<em\b/);
 		assert.match(html, /\[🙂\]/);
 		assert.equal(latestMoodOf(text), i < marker.indexOf("]") ? "🙂" : "😤");
 	}
-	assert.match(render(before + marker, true), /\[😤\]/);
+	assert.match(render(`${before + marker} `, true), /\[😤\]/);
+	assert.match(render(before + marker, false), /\[😤\]/);
+	assert.doesNotMatch(render(before + marker, false), /<em\b/);
 });
 
 it("renders bare CLI tags without markup and leaves real comparisons and code intact", () => {
