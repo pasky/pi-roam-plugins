@@ -538,7 +538,7 @@ function QuoteReactController() {
 
 	return (
 		<>
-			<span aria-hidden="true" data-pasky-quote-react-anchor="" hidden ref={anchorRef} />
+			<span aria-hidden="true" data-pasky-below-anchor="" data-pasky-quote-react-anchor="" hidden ref={anchorRef} />
 			{popup === null ? null : createPortal(popup, document.body)}
 		</>
 	);

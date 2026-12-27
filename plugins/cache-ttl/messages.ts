@@ -4,7 +4,7 @@ export const messages = cachePlugin.messages({
 	en: {
 		group: "Prompt cache and notices",
 		countdown: "Cache countdown",
-		countdownHint: "Show the estimated remaining prompt-cache lifetime beside the model while idle.",
+		countdownHint: "Show the estimated remaining prompt-cache lifetime above the composer while idle.",
 		cacheMisses: "Cache misses",
 		cacheMissesHint: "Show significant re-billing of previously sent prompt tokens.",
 		cacheWarming: "Cache warming",

@@ -2,7 +2,7 @@
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "pasky.mood",
 	"title": "Mood indicator",
-	"description": "Ask for mood markers in replies and show the latest emoji beside the model picker.",
+	"description": "Ask for mood markers in replies and show the latest emoji above the composer.",
 	"version": "0.1.0",
 	"requires": ["pi.harness", "pi.sessions", "pi.transcript"]
 }

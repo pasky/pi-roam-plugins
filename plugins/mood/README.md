@@ -1,6 +1,6 @@
 # Mood indicator
 
-A Pi Roam port of Pasky's Pi CLI mood extension. The agent can mark a change of mood with an emoji in its reply. The latest one appears next to the model picker in that conversation's composer, including in subagent panes. These are markers the model writes, not a separate inference or a measurement.
+A Pi Roam port of Pasky's Pi CLI mood extension. The agent can mark a change of mood with an emoji in its reply. The latest one appears in the dock row above the composer (to the right of the session summary and left of the cache countdown and Share), including in subagent panes. These are markers the model writes, not a separate inference or a measurement.
 
 ## Switch the prompt on or off
 

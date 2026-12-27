@@ -1,3 +1,92 @@
+/* Cache TTL countdown and transient notices in the dock row above the composer (left of Elevated / Share). */
+
+/* Collapse `[data-composer-below]` whenever only invisible portal anchors sit inside it. */
+[data-composer-below]:not(:has(> * > :not([data-pasky-below-anchor]))) {
+	display: none;
+}
+
+/* Shared right-side dock meta group (rendezvous with `pasky.mood`). */
+[data-pasky-dock-meta] {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small, 4px);
+	flex: 0 1 auto;
+	min-inline-size: 0;
+	max-inline-size: 100%;
+	pointer-events: auto;
+}
+
+[data-pasky-dock-meta]:not(:has(> [data-pasky-dock-item] > *)) {
+	display: none;
+}
+
+[data-pasky-dock-item] {
+	display: inline-flex;
+	align-items: center;
+	flex: none;
+	min-inline-size: 0;
+}
+
+[data-pasky-dock-item]:empty {
+	display: none;
+}
+
+/* Cap inline notice width relative to the conversation container so Share and badges never wrap onto a 3rd row. */
+[data-pasky-dock-meta] > [data-pasky-dock-item="cache-notices"] {
+	flex: 0 1 auto;
+	max-inline-size: clamp(6rem, calc(100cqi - 12rem), 26rem);
+}
+
+/* Keep the built-in dock line visible over the transcript fade even without Share, Subagents, or Summary. */
+[data-main-foot] > div:has(> [data-pasky-dock-meta] > [data-pasky-dock-item] > *) {
+	display: flex;
+	position: absolute;
+	inset-block-end: calc(100% + var(--semantic-dimension-space-gap-small));
+	inset-inline: 0;
+	z-index: 3;
+	isolation: isolate;
+}
+
+div:has(> [data-main-foot] [data-pasky-dock-meta] > [data-pasky-dock-item] > *) {
+	--transcript-dock-overlap: calc(
+		var(--semantic-dimension-size-small) +
+		2 *
+		var(--semantic-dimension-space-gap-small)
+	);
+}
+
+/* Synthetic floating dock row for panes without a built-in `.dockLine` (e.g. subagent panes). */
+[data-pasky-dock-line] {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: flex-end;
+	gap: var(--semantic-dimension-space-gap-small);
+	min-inline-size: 0;
+	position: absolute;
+	inset-block-end: calc(100% + var(--semantic-dimension-space-gap-small));
+	inset-inline: 0;
+	z-index: 3;
+	isolation: isolate;
+	pointer-events: none;
+}
+
+[data-pasky-dock-line]:not(:has([data-pasky-dock-item] > *)) {
+	display: none;
+}
+
+[data-pasky-dock-line]::before {
+	content: "";
+	position: absolute;
+	z-index: -1;
+	inset-block: calc(-1 * var(--semantic-dimension-space-padding-xxx-large))
+		calc(-1 * var(--semantic-dimension-space-gap-small));
+	inset-inline: calc(-1 * var(--transcript-column-padding, 0px));
+	background-color: var(--semantic-color-background-canvas);
+	mask-image: linear-gradient(transparent, rgb(0 0 0 / 0.2) 45%, rgb(0 0 0 / 0.55) 80%, #000);
+	pointer-events: none;
+}
+
 .pasky-cache-ttl,
 .pasky-cache-notices {
 	color: var(--semantic-color-text-secondary);
@@ -34,4 +123,34 @@
 
 .pasky-cache-notices > span:not([data-kind="cacheWarming"]) {
 	box-shadow: inset 2px 0 color-mix(in srgb, var(--semantic-color-text-warning) 50%, transparent);
+}
+
+/* Canvas-backed dock pills matching `.dockLine` height so scrolled transcript text never bleeds through. */
+[data-pasky-dock-meta] .pasky-cache-ttl {
+	display: inline-flex;
+	align-items: center;
+	min-block-size: var(--semantic-dimension-size-small, 1.75rem);
+	padding-inline: var(--semantic-dimension-space-padding-x-small, 6px);
+	border-radius: calc(1.3 * var(--semantic-dimension-radius-small, 6px));
+	background: var(--semantic-color-background-canvas);
+}
+
+[data-pasky-dock-meta] .pasky-cache-notices {
+	flex-wrap: nowrap;
+	justify-content: flex-end;
+	max-inline-size: 100%;
+	gap: var(--semantic-dimension-space-gap-x-small, 4px);
+}
+
+[data-pasky-dock-meta] .pasky-cache-notices > span {
+	display: block;
+	line-height: var(--semantic-dimension-size-small, 1.75rem);
+	padding-block: 0;
+	padding-inline: var(--semantic-dimension-space-padding-small, 8px);
+	border-radius: calc(1.3 * var(--semantic-dimension-radius-small, 6px));
+	background:
+		linear-gradient(var(--semantic-color-background-fill-secondary), var(--semantic-color-background-fill-secondary)),
+		var(--semantic-color-background-canvas);
+	min-inline-size: 0;
+	max-inline-size: 100%;
 }

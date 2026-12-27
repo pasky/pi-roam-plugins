@@ -5,7 +5,7 @@
  * - Illuminates the quoted selection with CSS Custom Highlight while typing in the popup.
  */
 
-[data-composer-below]:not(:has(> * > :not([data-pasky-quote-react-anchor]))) {
+[data-composer-below]:not(:has(> * > :not([data-pasky-below-anchor], [data-pasky-quote-react-anchor]))) {
 	display: none;
 }
 

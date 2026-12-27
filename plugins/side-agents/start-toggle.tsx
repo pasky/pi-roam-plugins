@@ -265,7 +265,7 @@ function StartToggleButton({ workspace, focus }: { readonly workspace: Workspace
 
 	return (
 		<>
-			<span aria-hidden="true" ref={anchorRef} style={{ display: "none" }} />
+			<span aria-hidden="true" data-pasky-below-anchor="" hidden ref={anchorRef} />
 			{whereSlot !== null ? (pill === null ? null : createPortal(pill, whereSlot)) : pill}
 		</>
 	);

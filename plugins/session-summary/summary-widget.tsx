@@ -58,33 +58,58 @@ export function SummaryComposerPart({ where }: ComposerButtonProps) {
 /**
  * Finds the Coding app's dock row (`dockLine`, right above `[data-composer]` inside `[data-main-foot]`) and creates a
  * dedicated mount element inside it so the summary sits on the left side opposite Share / Add people.
+ * Skips subagent panes (which have no built-in `.dockLine` and shouldn't repeat the main session's summary).
  */
-function useDockSummarySlot(anchorRef: React.RefObject<HTMLSpanElement | null>): HTMLDivElement | null {
-	const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+function useDockSummarySlot(anchorRef: React.RefObject<HTMLSpanElement | null>): {
+	readonly slot: HTMLDivElement | null;
+	readonly suppressFallback: boolean;
+} {
+	const [state, setState] = useState<{
+		readonly slot: HTMLDivElement | null;
+		readonly suppressFallback: boolean;
+	}>({ slot: null, suppressFallback: false });
 
 	useLayoutEffect(() => {
 		const anchor = anchorRef.current;
-		const dock = anchor?.closest("[data-main-foot]");
-		if (dock === null || dock === undefined) return;
+		if (anchor === null) return;
+		if (anchor.closest("[data-subagents-pane]") !== null) {
+			setState({ slot: null, suppressFallback: true });
+			return;
+		}
+		const dock = anchor.closest("[data-main-foot]");
+		if (dock === null) return;
 
 		let mount: HTMLDivElement | null = null;
 
+		const findBuiltInDockLine = (): Element | null => {
+			for (const child of dock.children) {
+				if (child.hasAttribute("data-composer")) return null;
+				if (!child.hasAttribute("data-pasky-dock-line")) return child;
+			}
+			return null;
+		};
+
 		const attach = (): boolean => {
 			if (mount?.isConnected) return true;
-			const first = dock.firstElementChild;
-			if (first === null || first.hasAttribute("data-composer")) return false;
+			const first = findBuiltInDockLine();
+			if (first === null) return false;
 			const created = document.createElement("div");
 			created.setAttribute("data-pasky-summary-slot", "");
 			// Insert right after `.dockStart` (SubagentsBar wrapper) so SubagentsBar stays far-left when present and
-			// the summary takes the remaining left space opposite Share / Add people.
+			// the summary takes the remaining left space opposite dock meta / Elevated / Share.
 			const after = first.firstElementChild;
-			if (after !== null && !after.hasAttribute("data-coding-here")) {
+			if (
+				after !== null &&
+				!after.hasAttribute("data-coding-here") &&
+				!after.hasAttribute("data-coding-elevated") &&
+				!after.hasAttribute("data-pasky-dock-meta")
+			) {
 				after.insertAdjacentElement("afterend", created);
 			} else {
 				first.prepend(created);
 			}
 			mount = created;
-			setSlot(created);
+			setState({ slot: created, suppressFallback: false });
 			return true;
 		};
 
@@ -100,11 +125,11 @@ function useDockSummarySlot(anchorRef: React.RefObject<HTMLSpanElement | null>):
 			observer?.disconnect();
 			mount?.remove();
 			mount = null;
-			setSlot(null);
+			setState({ slot: null, suppressFallback: false });
 		};
 	}, [anchorRef]);
 
-	return slot;
+	return state;
 }
 
 function SessionSummaryBridge({ session }: { readonly session: SessionId }) {
@@ -117,7 +142,7 @@ function SessionSummaryBridge({ session }: { readonly session: SessionId }) {
 	const canSend = control?.can.send;
 
 	const anchorRef = useRef<HTMLSpanElement | null>(null);
-	const dockSlot = useDockSummarySlot(anchorRef);
+	const { slot: dockSlot, suppressFallback } = useDockSummarySlot(anchorRef);
 
 	const runUpdate =
 		canSend === undefined ? undefined : () => action.run((ctx) => canSend.update({ force: true }, ctx));
@@ -173,8 +198,8 @@ function SessionSummaryBridge({ session }: { readonly session: SessionId }) {
 
 	return (
 		<>
-			<span aria-hidden="true" ref={anchorRef} style={{ display: "none" }} />
-			{dockSlot !== null ? (bar === null ? null : createPortal(bar, dockSlot)) : bar}
+			<span aria-hidden="true" data-pasky-below-anchor="" hidden ref={anchorRef} />
+			{dockSlot !== null ? (bar === null ? null : createPortal(bar, dockSlot)) : suppressFallback ? null : bar}
 		</>
 	);
 }

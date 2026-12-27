@@ -5,6 +5,7 @@ import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	AutoAwesomeIcon,
 	type ConversationView,
+	createPortal,
 	ErrorLine,
 	type LiveState,
 	type MakeProps,
@@ -18,8 +19,9 @@ import {
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
 import { type ComposerButtonProps, composerPart } from "@earendil-works/pi-roam/v1/web/transcript";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { MoodKind } from "./contract.ts";
+import { useDockMetaSlot } from "./dock-slot.ts";
 import { messages } from "./messages.ts";
 import { committedMood, latestMoodForStatus } from "./mood.ts";
 import { moodPlugin } from "./plugin.ts";
@@ -62,9 +64,21 @@ function MoodSettings({ held, readOnly }: ThingSettingsProps<typeof MoodKind, ty
 }
 
 function MoodFooter({ where: { session, conversation } }: ComposerButtonProps) {
+	if (session === undefined || conversation === undefined) return null;
+	return <MoodDockBadge conversation={conversation} session={session} />;
+}
+
+function MoodDockBadge({
+	session,
+	conversation,
+}: {
+	readonly session: NonNullable<ComposerButtonProps["where"]["session"]>;
+	readonly conversation: NonNullable<ComposerButtonProps["where"]["conversation"]>;
+}) {
 	const { t } = useMessages(messages);
-	const target = session === undefined || conversation === undefined ? undefined : { session, conversation };
-	const hold = useHeld(AgentConversation, target, READ_VIEW);
+	const hold = useHeld(AgentConversation, { session, conversation }, READ_VIEW);
+	const anchorRef = useRef<HTMLSpanElement | null>(null);
+	const dockSlot = useDockMetaSlot(anchorRef, "mood", 10);
 	// AgentConversation.view carries Durable's ConversationView (with images by reference), null until ready.
 	const view = hold.kind === "ready" ? (hold.held.data.view as ConversationView | null) : null;
 	const entries = view?.entries;
@@ -74,12 +88,18 @@ function MoodFooter({ where: { session, conversation } }: ComposerButtonProps) {
 	const saved = useMemo(() => (entries === undefined ? undefined : committedMood(entries)), [entries]);
 	const current = useMemo(() => (writing === undefined ? undefined : latestMoodForStatus(writing)), [writing]);
 	const emoji = current ?? saved;
-	if (emoji === undefined) return null;
-	const label = t("latest", emoji);
+	const label = emoji === undefined ? undefined : t("latest", emoji);
+	const badge =
+		emoji === undefined ? null : (
+			<span data-pasky-mood="" role="img" title={label} aria-label={label}>
+				{emoji}
+			</span>
+		);
 	return (
-		<span data-pasky-mood="" role="img" title={label} aria-label={label}>
-			{emoji}
-		</span>
+		<>
+			<span aria-hidden="true" data-pasky-below-anchor="" hidden ref={anchorRef} />
+			{dockSlot !== null ? (badge === null ? null : createPortal(badge, dockSlot)) : badge}
+		</>
 	);
 }
 

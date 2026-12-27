@@ -1,5 +1,10 @@
 /* Styling for pasky.side-agents: start-screen toggle pill, sidebar tree nesting, and management sheet. */
 
+/* Collapse `[data-composer-below]` whenever only invisible portal anchors sit inside it. */
+[data-composer-below]:not(:has(> * > :not([data-pasky-below-anchor]))) {
+	display: none;
+}
+
 /* Start-screen toggle pill: portaled into `[data-coding-start-places]` right beside the folder picker. */
 .pasky-side-agent-where-slot {
 	display: inline-flex;

@@ -1,5 +1,10 @@
 /* Dimmed session summary line placed in the Coding app's dock row above the composer (left side, opposite Share / Add people). */
 
+/* Collapse `[data-composer-below]` whenever only invisible portal anchors sit inside it. */
+[data-composer-below]:not(:has(> * > :not([data-pasky-below-anchor]))) {
+	display: none;
+}
+
 [data-pasky-summary-slot] {
 	display: flex;
 	align-items: center;
@@ -7,6 +12,13 @@
 	min-inline-size: 0;
 	pointer-events: auto;
 	margin-inline-start: calc(-1 * var(--transcript-composer-hang-inset, 0px));
+}
+
+@media (width < 48rem) {
+	/* Let the summary shrink cleanly alongside dock meta badges and Share without forcing a wrap on phones. */
+	[data-pasky-summary-slot] {
+		flex-basis: 4rem;
+	}
 }
 
 [data-pasky-summary-slot]:empty {

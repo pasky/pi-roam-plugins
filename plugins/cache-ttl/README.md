@@ -1,6 +1,6 @@
 # Cache TTL and notices
 
-An idle prompt-cache countdown in the composer footer, plus a small row of notices below the composer. Works per conversation, including subagents. Each notice lasts one minute; a newer notice of the same kind replaces it. Hover for the full text on a narrow screen.
+An idle prompt-cache countdown and inline notices placed in the dock row above the composer (to the right of the session summary and mood indicator, left of Share). Works per conversation, including subagents. Each notice lasts one minute; a newer notice of the same kind replaces it. Hover for the full text on a narrow screen.
 
 **Settings → Your preferences → Preferences → Prompt cache and notices** has five independent switches, all on by default. These affect only what you see. The plugin never sends a keep-warm request, changes provider settings, inserts transcript entries or adds anything to the prompt.
 
