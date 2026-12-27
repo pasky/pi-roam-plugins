@@ -65,6 +65,7 @@ export class Tracker {
 	#warmCost = 0;
 	#compactions = new Map<number, { tokens: number; cost: number }>();
 	#notices: Notice[] = [];
+	#runNoticeKinds = new Set<Notice["kind"]>();
 
 	status(): Status {
 		const entry = this.#entry;
@@ -91,11 +92,32 @@ export class Tracker {
 		for (const entry of entries) this.#record(entry, model, undefined);
 	}
 
+	/** Upgrade the recovered TTL countdown once the model definition finishes loading, if no newer entry arrived. */
+	applyRecoveredModel(lastEntryId: number, model: Request, context: Context) {
+		if (this.#lastEntry !== lastEntryId || this.#lastMessage === undefined) return;
+		const before = this.observers.size ? this.status() : undefined;
+		if (promptTokens(this.#lastMessage.usage) > 0) {
+			this.#entry = cacheEntry(this.#lastMessage, model);
+		}
+		if (!before) return;
+		const value = this.status();
+		if (
+			before.countdown?.expires === value.countdown?.expires &&
+			before.countdown?.approximate === value.countdown?.approximate
+		)
+			return;
+		for (const observer of this.observers)
+			observer.advance({ kind: "value", value, retired: false, ops: [["r", value]] }, context);
+	}
+
+	#lastMessage: AssistantMessage | undefined;
+
 	commit(changes: Changes, now: number, context: Context) {
 		const { live, agent, ledger, entries, compaction } = changes;
 		// Stream partials and tool progress do not tick the UI.
 		if (!ledger && !entries && !compaction && !agent && busy(live) === this.#busy) return;
 		const before = this.observers.size ? this.status() : undefined;
+		const wasBusy = this.#busy === true;
 		if (live) this.#busy = busy(live);
 		if (agent) this.#selected = selected(agent);
 		const hasAnswer = entries?.some((entry) => entry.kind === "pi.assistant");
@@ -127,6 +149,13 @@ export class Tracker {
 		if (entries) {
 			for (const entry of entries) this.#record(entry, undefined, now);
 		}
+		// Keep notices emitted during a multi-step run alive through the run and anchor expiry to run completion.
+		if (this.#runNoticeKinds.size > 0 && ((wasBusy && !this.#busy) || (this.#busy && hasAnswer))) {
+			this.#notices = this.#notices.map((notice) =>
+				this.#runNoticeKinds.has(notice.kind) ? { ...notice, at: now } : notice,
+			);
+			if (wasBusy && !this.#busy) this.#runNoticeKinds.clear();
+		}
 		if (!before) return;
 		const value = this.status();
 		if (
@@ -140,13 +169,16 @@ export class Tracker {
 	}
 
 	#notice(kind: Notice["kind"], text: string | undefined, at: number) {
-		if (text) this.#notices = [...this.#notices.filter((notice) => notice.kind !== kind), { kind, text, at }];
+		if (!text) return;
+		this.#notices = [...this.#notices.filter((notice) => notice.kind !== kind), { kind, text, at }];
+		if (this.#busy) this.#runNoticeKinds.add(kind);
 	}
 
 	#record(entry: EntryRecord, recovered: Request | undefined, now: number | undefined) {
 		if (entry.id <= this.#lastEntry) return;
 		if (entry.head !== undefined) {
 			this.#lastEntry = entry.id;
+			this.#lastMessage = undefined;
 			this.#previous = undefined;
 			this.#entry = undefined;
 			this.#warmCost = 0;
@@ -155,6 +187,7 @@ export class Tracker {
 		const message = entry.model?.[0];
 		if (message?.role !== "assistant") return;
 		this.#lastEntry = entry.id;
+		this.#lastMessage = message;
 		const request = now === undefined ? recovered : this.request;
 		const matched = request?.model === message.model ? request : undefined;
 		const drop = droppedReasoning(message);

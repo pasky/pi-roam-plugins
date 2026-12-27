@@ -37,7 +37,7 @@ import {
 import { CacheStatus, type Status } from "./contract.ts";
 import type { CacheModel } from "./logic.ts";
 import { cachePlugin } from "./plugin.ts";
-import { type Changes, type Request, Tracker } from "./tracker.ts";
+import { type Changes, Tracker } from "./tracker.ts";
 
 type Provider = InterfaceHeld<typeof ModelProvider>;
 
@@ -113,10 +113,12 @@ async function restore(
 	track.seed(live, agent, ledger?.models);
 	if (!track.needsHistory) return;
 	const page = await conversation.entries({ order: "descending" }, 50, undefined, ctx);
-	const last = page.items.find((entry) => entry.kind === "pi.assistant" || entry.head !== undefined)?.model?.[0];
-	let recovered: Request | undefined;
+	// Populate the comparison baseline immediately so a prompt sent while catalogs load never misses its baseline.
+	track.resume([...page.items].reverse(), undefined);
+	const lastEntry = page.items.find((entry) => entry.kind === "pi.assistant" || entry.head !== undefined);
+	const last = lastEntry?.model?.[0];
 	const reader = withTicks(models, "worker");
-	if (reader && last?.role === "assistant" && agent?.model?.modelId === last.model) {
+	if (reader && lastEntry && last?.role === "assistant" && agent?.model?.modelId === last.model) {
 		// A provider whose catalog never arrives must not block live notices.
 		const timeout = AbortSignal.timeout(5000);
 		const bound = withAbortSignal(ctx.abortSignal ? AbortSignal.any([ctx.abortSignal, timeout]) : timeout, ctx);
@@ -127,14 +129,13 @@ async function restore(
 			const definition = (await reader.definition({ provider, model: last.model as ModelId }, bound)) as Model<Api>;
 			const cache = settings(provider, definition, providers());
 			if (last.provider === provider || last.provider === cache.providerType) {
-				recovered = { provider, model: last.model, settings: cache };
+				track.applyRecoveredModel(lastEntry.id, { provider, model: last.model, settings: cache }, ctx);
 			}
 		} catch {
-			// An old model may no longer be offered to these agents. Still recover the comparison baseline.
+			// An old model may no longer be offered to these agents. Still keep the comparison baseline.
 			ctx.abortSignal?.throwIfAborted();
 		}
 	}
-	track.resume([...page.items].reverse(), recovered);
 }
 
 export default defineFacet((host) => {
@@ -186,8 +187,17 @@ export default defineFacet((host) => {
 			return {
 				hooks: [
 					hook(GenerationTask, {
-						beforeRequest: (_request, api) => {
-							if (harness.value) tracker(harness.value.durable, api.conversationId).request = undefined;
+						beforeRequest: async (_request, api, ctx) => {
+							const open = harness.value;
+							if (!open) return undefined;
+							const track = tracker(open.durable, api.conversationId);
+							track.request = undefined;
+							// Hydrate prior history before the first request on a cold/idle worker so the very first
+							// response after a restart or idle wakeup never loses its cache-miss baseline.
+							if (track.needsHistory) {
+								const page = await api.entries({ order: "descending" }, 50, undefined, ctx);
+								track.resume([...page.items].reverse(), undefined);
+							}
 							return undefined;
 						},
 						beforeProviderRequest: ({ model }, api) => {

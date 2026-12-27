@@ -62,3 +62,50 @@ it("publishes diagnostics and measured manual compaction through the read-only c
 		await server.close(ctx);
 	}
 });
+
+it("hydrates prior history before the first request on a cold conversation so idle cache misses are never dropped", async () => {
+	const server = await testServer({ plugins: [ROOT, TEST_MODEL_PROVIDER] }, ctx);
+	try {
+		const h = await testHarness(server, { plugins: [ROOT, PROVIDERS, MENTIONS] }, ctx);
+		try {
+			const open = await h.harness(ctx);
+			const main = await open.durable.root(ctx);
+
+			// Seed an earlier cached assistant turn on main with >20k prompt tokens (faux-1 computes usage from prompt size
+			// and reports `cacheWrite`, establishing `reportedCache: true`), then fork into a fresh conversation whose
+			// Tracker has never observed any entries yet (same cold state as a worker waking up after restart / idle).
+			const prior = fauxAssistantMessage("Earlier cached reply.");
+			prior.timestamp = Date.now() - 600_000;
+			h.respond([prior]);
+			assert.equal((await h.ask(`Seed cached baseline. ${"alpha beta ".repeat(8000)}`, ctx)).status, "done");
+			const lastMain = (await main.entries({ order: "descending" }, 1, undefined, ctx)).items[0]!;
+			const cold = await main.fork(lastMain.id, { ownership: { kind: "ownerless" } }, ctx);
+
+			// Send a prompt on `cold` BEFORE any CacheStatus observer attaches; faux-1 bills the full prompt as cacheWrite
+			// with `cacheRead: 0`, producing a genuine >20k-token cache miss after 10m idle.
+			const missed = fauxAssistantMessage("Re-billed reply.");
+			missed.timestamp = Date.now();
+			h.respond([missed]);
+			const submission = await cold.submit({ type: "input", content: "Wake up after idle." }, ctx);
+			await submission.wait(ctx);
+
+			// Now subscribe to CacheStatus (as if opening the session tab after the turn finished).
+			const params = { session: h.session, conversation: conversationKey(cold.id) };
+			const read = withTicks(await h.host.get(CacheStatus, params, ctx), "read");
+			assert.ok(read);
+			const result = await until(
+				read.status,
+				(status) => status.notices.some((n) => n.kind === "cacheMisses"),
+				within("cold-start cache miss visible", ctx),
+			);
+			assert.match(
+				result.notices.find((n) => n.kind === "cacheMisses")!.text,
+				/^Cache miss after 10m idle: \d+k tokens re-billed/,
+			);
+		} finally {
+			await h.close(ctx);
+		}
+	} finally {
+		await server.close(ctx);
+	}
+});

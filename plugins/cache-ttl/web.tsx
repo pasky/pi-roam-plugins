@@ -103,7 +103,7 @@ function CountdownDock({ where }: Pick<ComposerButtonProps, "where">) {
 	);
 }
 
-const NOTICE_MS = 60_000;
+const NOTICE_MS = 180_000;
 
 function Notices({ where }: ComposerButtonProps) {
 	if (where.session === undefined || where.conversation === undefined) return null;

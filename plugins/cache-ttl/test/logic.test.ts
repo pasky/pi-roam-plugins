@@ -184,3 +184,29 @@ it("totals compaction retries, never treats them as warms, and resets comparison
 		{ kind: "compactionCosts", text: "Compaction: 3.1k tokens billed (~$0.02)", at: 35000 },
 	]);
 });
+
+it("keeps run-scoped cache miss notices alive through multi-step turns and upgrades recovered TTL after resume", () => {
+	const track = new Tracker();
+	track.seed({}, agent, {});
+	// Resume baseline immediately without model catalog, then upgrade TTL once catalog resolves.
+	track.resume([entry(1, original)], undefined);
+	track.applyRecoveredModel(1, request, ctx);
+	assert.deepEqual(track.status().countdown, { expires: 3_601_000, approximate: false });
+
+	// Multi-step busy run: step 1 suffers a cache miss at t=400_000, step 2 hits cache at t=470_000, run ends at t=520_000.
+	const missed = { ...original, timestamp: 400_000, usage: usage(35_000, 0, 0) };
+	const hit = { ...original, timestamp: 470_000, usage: usage(500, 35_000, 0) };
+	track.request = request;
+	track.commit({ agent, live: { generation: { attempt: 1 } }, entries: [entry(2, missed)] }, 400_000, ctx);
+	assert.equal(track.status().notices.length, 1);
+	assert.equal(track.status().notices[0]!.at, 400_000);
+	track.commit({ live: { generation: { attempt: 1 } }, entries: [entry(3, hit)] }, 470_000, ctx);
+	assert.equal(track.status().notices[0]!.at, 470_000);
+	track.commit({ live: {} }, 520_000, ctx);
+	assert.equal(track.status().notices[0]!.at, 520_000);
+	// A subsequent run without a miss must not refresh the earlier turn's notice.
+	const nextHit = { ...original, timestamp: 600_000, usage: usage(500, 35_500, 0) };
+	track.commit({ live: { generation: { attempt: 1 } }, entries: [entry(4, nextHit)] }, 600_000, ctx);
+	track.commit({ live: {} }, 605_000, ctx);
+	assert.equal(track.status().notices[0]!.at, 520_000);
+});
