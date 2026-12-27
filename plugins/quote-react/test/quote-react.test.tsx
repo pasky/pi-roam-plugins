@@ -120,7 +120,7 @@ it("opens on the right of the column, appends formatted quote+reaction on Enter,
 				{ id: "m1", text: "We should cache the provider quota response for five minutes in SQLite." },
 				{
 					id: "m2",
-					text: "Another long design paragraph discussing how we can split the background refresh worker into separate per-provider timers so a slow upstream endpoint never delays fast local checks or stalls user-triggered refreshes.",
+					text: "Another long design paragraph discussing how we can split the background refresh worker into separate per-provider timers so a slow upstream endpoint never delays fast local checks or stalls user-triggered refreshes, while persisting last-known quota snapshots in SQLite with exponential backoff and clean jittered scheduling across restarts.",
 				},
 			]}
 			onValue={(text) => {

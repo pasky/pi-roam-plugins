@@ -50,7 +50,7 @@ test("formatReactionBlock produces Markdown blockquote followed by reaction body
 		formatReactionBlock("  use SQLite\nfor storage  ", "  agreed, simpler ops\nkeep WAL on  "),
 		"> use SQLite for storage\nagreed, simpler ops\nkeep WAL on",
 	);
-	assert.equal(DEFAULT_MAX_QUOTE_LENGTH, 140);
+	assert.equal(DEFAULT_MAX_QUOTE_LENGTH, 280);
 });
 
 test("appendPlan separates consecutive reactions cleanly and handles empty, whitespace, and chip drafts", () => {

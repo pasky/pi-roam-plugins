@@ -18,7 +18,7 @@ Personal plugins for [Pi Roam](https://pi.dev), organized as a single Chord mult
 | [`sequential-file-tools`](plugins/sequential-file-tools/README.md) | `pasky.sequential-file-tools` | Marks `read`, `edit`, and `write` as `executionMode: "sequential"` so mixed file/bash batches run in order without racing while `bash`-only batches stay parallel | — |
 | [`cache-ttl`](plugins/cache-ttl/README.md) | `pasky.cache-ttl` | Live prompt-cache TTL countdown in the composer footer plus toggleable inline notices for cache misses, cache warming, compaction costs, and reasoning drops | — |
 | [`mood`](plugins/mood/README.md) | `pasky.mood` | Surfaces the model's functional emotional state via `<mood>X</mood>` tags rendered natively inline and echoed as a live composer footer badge | — |
-| [`quote-react`](plugins/quote-react/README.md) | `pasky.quote-react` | Highlight text in chat to open a seamless inline reaction popup on the right that appends middle-ellipsed `> quote` + reaction blocks directly to the chat input | — |
+| [`quote-react`](plugins/quote-react/README.md) | `pasky.quote-react` | Highlight text in chat to open a seamless inline reaction popup on the right that appends middle-ellipsed `> quote` + reaction blocks directly to the chat input | [![Quote react screenshot](plugins/quote-react/screenshot.png)](plugins/quote-react/screenshot.png) |
 | [`subscriptions`](plugins/subscriptions/README.md) | `pasky.subscriptions` | Shows provider subscription quotas, pace/forecasts, reset timers, and prepaid balances (Codex, Radius, Anthropic OAuth, etc.) in the sidebar, footer ring, and session pane (vendored from `rcarmo/pi-roam-plugins`) | — |
 
 ## Install on a Pi

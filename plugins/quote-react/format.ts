@@ -1,7 +1,7 @@
 // Pure formatting, middle-ellipsis, composer-append, and popup-placement helpers for quote-react.
 
-/** Default character limit for the quoted excerpt before middle-ellipsizing. */
-export const DEFAULT_MAX_QUOTE_LENGTH = 140;
+/** Default character limit for the quoted excerpt before middle-ellipsizing (tweet-sized). */
+export const DEFAULT_MAX_QUOTE_LENGTH = 280;
 
 /** Separator inserted in the middle of a capped quote. */
 const ELLIPSIS = " … ";
