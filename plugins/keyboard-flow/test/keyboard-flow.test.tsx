@@ -290,4 +290,18 @@ it("scrolls with PageUp/PageDown (re-engaging follow mode) and ArrowUp at start 
 	await waitFor(() =>
 		assert.ok(scroller.scrollTop >= afterStartUp + 35, "ArrowDown at end of non-empty prompt scrolls down"),
 	);
+
+	// Held ArrowUp (12 rapid repeats at ~25ms intervals) must accumulate cleanly (~480px), not stall!
+	prompt.textContent = "";
+	const beforeHold = scroller.scrollTop;
+	for (let i = 0; i < 12; i++) {
+		prompt.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true, repeat: i > 0 }),
+		);
+		await new Promise((r) => setTimeout(r, 25));
+	}
+	await waitFor(() => {
+		const moved = beforeHold - scroller.scrollTop;
+		assert.ok(moved >= 420, `held ArrowUp (12x40px) should accumulate to >=420px, got ${moved}`);
+	});
 });

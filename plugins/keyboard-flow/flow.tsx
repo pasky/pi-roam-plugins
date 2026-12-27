@@ -28,6 +28,7 @@ import {
 	scrollTranscriptAsReader,
 	terminalPaneState,
 } from "./dom.ts";
+import { SmoothScroller } from "./smooth-scroll.ts";
 
 const keyboardFlowWeb = plugin("pasky.keyboard-flow");
 
@@ -70,6 +71,8 @@ export function KeyboardFlowController({ session, conversation }: SideCommandsPr
 	const cancelSettleRef = useRef<(() => void) | null>(null);
 	const cancelSteerRef = useRef<(() => void) | null>(null);
 	const steerTargetRef = useRef<HTMLElement | null>(null);
+	const smoothRef = useRef<SmoothScroller | null>(null);
+	if (smoothRef.current === null) smoothRef.current = new SmoothScroller();
 
 	const cancelSettle = useCallback(() => {
 		cancelSettleRef.current?.();
@@ -80,6 +83,7 @@ export function KeyboardFlowController({ session, conversation }: SideCommandsPr
 		cancelSteerRef.current?.();
 		cancelSteerRef.current = null;
 		steerTargetRef.current = null;
+		smoothRef.current?.stop();
 	}, []);
 
 	useEffect(() => {
@@ -494,7 +498,10 @@ export function KeyboardFlowController({ session, conversation }: SideCommandsPr
 			if (pane === null) return;
 			const scroller = findTranscriptScroller(pane);
 			if (scroller === null) return;
-			cancelSteer();
+			// Cancel any response-jump steer without killing our own accumulating smooth scroll.
+			cancelSteerRef.current?.();
+			cancelSteerRef.current = null;
+			steerTargetRef.current = null;
 			event.preventDefault();
 			const up = event.key === "PageUp" || event.key === "ArrowUp";
 			const delta = isPage
@@ -502,12 +509,12 @@ export function KeyboardFlowController({ session, conversation }: SideCommandsPr
 				: up
 					? -ARROW_SCROLL_STEP
 					: ARROW_SCROLL_STEP;
-			scrollTranscriptAsReader(scroller, pane, delta, up ? "PageUp" : "PageDown", "smooth");
+			smoothRef.current?.add(scroller, pane, delta, up ? "PageUp" : "PageDown");
 		};
 
 		document.addEventListener("keydown", onKeyDown, { capture: true });
 		return () => document.removeEventListener("keydown", onKeyDown, { capture: true });
-	}, [cancelSteer, session]);
+	}, [session]);
 
 	return null;
 }
