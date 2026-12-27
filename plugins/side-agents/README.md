@@ -1,0 +1,23 @@
+# Side agents
+
+Port of [`pi-side-agents`](https://github.com/pasky/pi-side-agents) to Pi Roam: run parallel coding sessions on the same project without stepping on each other's toes — each side agent gets its own Pi Roam session, pooled git worktree (`../<repo>-agent-worktree-####`), topic branch (`side-agent/<slug>`), and project lifecycle scripts, with zero `tmux` plumbing.
+
+## What it does
+
+- **Start-screen toggle (`Cmd+S` / `Ctrl+S`):** adds a **Side agent** toggle pill to the *"What do you want to do?"* composer footer (leaving `StartComposer` and `pasky.modes` untouched), remembered per project. When active, submitting your prompt allocates a clean worktree slot, moves the new session there before the first LLM request, and runs `.pi/side-agent-start.sh`.
+- **Worktree pool & reuse:** scans sibling `../<repo>-agent-worktree-####` slots, skips locked/dirty/parent-protected slots, detaches + resets + cleans + checks out `side-agent/<slug>`, safely prunes merged old `side-agent/*` branches, symlinks `.pi/side-agent-*` from the main repo, and writes `.pi/active.lock` (including `parentRepo`, `parentBranch`, `agentId` so `.pi/side-agent-finish.sh` needs no persistent shell env vars). Works over `pi.environments` (`MachineHost.env`), so it works on SSH and Radius machines too.
+- **Archive / Restore lifecycle:**
+  - **Archiving** a side-agent session automatically releases `<worktree>/.pi/active.lock` so the slot returns to the pool (while leaving unmerged branches parked in git).
+  - **Restoring** an archived side-agent session resumes its worktree in place if still on the branch, or allocates a free slot, checks out `side-agent/<slug>`, moves the session's folder, and posts a directory-change notice.
+  - **Deleting** a session cleans up its lock and database record via `SessionRemoved`.
+- **Agent orchestration tools (`pasky__side_agents__tools`):** switchable under **Settings → Agent tools → Side agents**, reusing `pi.agent-to-agent` (`send`, `answer`, `stop`):
+  - `start({ description, branchHint, model?, mode? })` — spawns a child session (up to depth 3) in the same project, resolves `mode` against `pasky.modes.modes`, opens its `a2a` inbox, runs `.pi/side-agent-start.sh`, and sends `description`.
+  - `list({})` — returns `{ self, parent, children, all }` with live run states (`idle`, `busy`, `failed`, `stopped`, `archived`) and session IDs for `pi__agent_to_agent__messages`.
+  - `wait_any({ sessions, states?, timeoutMs? })` — reactive wait across a set of side-agent sessions (no polling).
+- **Prompt-cache-safe `<side_agent>` context:** injected only into side-agent sessions with immutable birth facts (branch, worktree, finish workflow, and parent session ID for `a2a` reporting).
+- **Visual sidebar nesting:** child sessions spawned by an agent nest visually under their parent session in the sidebar using CSS flex `order` and Pi Roam's native `--rail-depth` indentation (no DOM reparenting, full compatibility with Pinned/Archive/Things/`pasky.subscriptions`).
+- **Management & orphan lock cleanup (`Cmd+K → Side agents…`):** inspect active/archived side agents, jump to sessions, scan worktree slots, and reclaim stale `.pi/active.lock` files.
+
+## Setup skill
+
+Symlink `skills/agent-setup` into `~/.config/pi/skills/agent-setup` and mention `@agent-setup` in any project session to scaffold `.pi/side-agent-start.sh` and `.pi/side-agent-finish.sh`.

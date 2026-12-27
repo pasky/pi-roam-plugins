@@ -1,0 +1,16 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "pasky.side-agents",
+	"title": "Side agents",
+	"description": "Spawn isolated git-worktree side-agent sessions from the start screen or from parent agents, with worktree slot reuse, project lifecycle scripts, archive/restore lock management, and visual sidebar nesting.",
+	"version": "0.1.0",
+	"requires": [
+		"pi.agent-to-agent",
+		"pi.coding",
+		"pi.commands",
+		"pi.environments",
+		"pi.harness",
+		"pi.sessions",
+		"pi.transcript"
+	]
+}

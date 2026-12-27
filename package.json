@@ -11,6 +11,7 @@
 		"./mood/contract": "./plugins/mood/contract.ts",
 		"./quiet-work/contract": "./plugins/quiet-work/contract.ts",
 		"./session-summary/contract": "./plugins/session-summary/contract.ts",
+		"./side-agents/contract": "./plugins/side-agents/contract.ts",
 		"./subscriptions/contract": "./plugins/subscriptions/contract.ts",
 		"./subscriptions/contract.web": "./plugins/subscriptions/contract.web.ts"
 	},

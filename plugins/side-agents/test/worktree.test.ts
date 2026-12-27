@@ -1,0 +1,285 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { BACKGROUND_CONTEXT, type SessionId } from "@earendil-works/pi-roam/v1";
+import { NodeExecutionEnv } from "@earendil-works/pi-roam/v1/server";
+import { computeNestedSessionOrder } from "../nesting-order.ts";
+import {
+	allocateWorktree,
+	deduplicateAgentId,
+	inspectWorktreeLocks,
+	parseSlotIndex,
+	readActiveLock,
+	reclaimWorktreeLock,
+	releaseWorktreeLock,
+	resolveRepoContext,
+	restoreWorktree,
+	runStartScript,
+	slotDirName,
+	slugifyAgentHint,
+} from "../worktree.ts";
+
+function runGit(cwd: string, args: readonly string[]): string {
+	return execFileSync("git", ["-C", cwd, ...args], {
+		encoding: "utf8",
+		env: {
+			...process.env,
+			GIT_AUTHOR_NAME: "Test",
+			GIT_AUTHOR_EMAIL: "test@example.com",
+			GIT_COMMITTER_NAME: "Test",
+			GIT_COMMITTER_EMAIL: "test@example.com",
+		},
+	}).trim();
+}
+
+function makeTempRepo(name = "demo"): { readonly root: string; readonly repo: string; cleanup: () => void } {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "side-agents-test-")));
+	const repo = join(root, name);
+	mkdirSync(repo, { recursive: true });
+	runGit(repo, ["init", "-b", "main"]);
+	writeFileSync(join(repo, "README.md"), "# Demo\n");
+	runGit(repo, ["add", "README.md"]);
+	runGit(repo, ["commit", "-m", "initial"]);
+	return {
+		root,
+		repo,
+		cleanup: () => rmSync(root, { recursive: true, force: true }),
+	};
+}
+
+test("slugifyAgentHint, deduplicateAgentId, and slot naming", () => {
+	assert.equal(slugifyAgentHint("Fix auth leak!\nsecond line"), "fix-auth-leak");
+	assert.equal(slugifyAgentHint("side-agent/My_Feature"), "my-feature");
+	assert.equal(slugifyAgentHint("   !!!   "), "task");
+	assert.equal(slugifyAgentHint("a".repeat(80)).length, 48);
+
+	const taken = new Set(["fix-auth", "fix-auth-2"]);
+	assert.equal(deduplicateAgentId("Fix Auth", taken), "fix-auth-3");
+	assert.equal(deduplicateAgentId("fresh", taken), "fresh");
+
+	assert.equal(slotDirName("demo", 1), "demo-agent-worktree-0001");
+	assert.equal(parseSlotIndex("demo", "demo-agent-worktree-0001"), 1);
+	assert.equal(parseSlotIndex("demo", "demo-agent-worktree-0042"), 42);
+	assert.equal(parseSlotIndex("demo", "other-agent-worktree-0001"), undefined);
+	assert.equal(parseSlotIndex("demo", "demo-agent-worktree-12"), undefined);
+});
+
+test("computeNestedSessionOrder nests children under parents while preserving relative order", () => {
+	const domOrder = ["s-top-new", "s-grandchild", "s-child-2", "s-parent", "s-child-1", "s-orphan"];
+	const parents = new Map<string, string | null>([
+		["s-top-new", null],
+		["s-parent", null],
+		["s-child-1", "s-parent"],
+		["s-child-2", "s-parent"],
+		["s-grandchild", "s-child-2"],
+		["s-orphan", "s-archived-parent"],
+	]);
+
+	assert.deepEqual(computeNestedSessionOrder(domOrder, parents), [
+		{ id: "s-top-new", nestLevel: 0 },
+		{ id: "s-parent", nestLevel: 0 },
+		{ id: "s-child-2", nestLevel: 1 },
+		{ id: "s-grandchild", nestLevel: 2 },
+		{ id: "s-child-1", nestLevel: 1 },
+		{ id: "s-orphan", nestLevel: 0 },
+	]);
+});
+
+test("worktree allocation, reuse, lock ownership, dirty skip, parent protection, and nested checkout", async () => {
+	const { repo, cleanup } = makeTempRepo("demo");
+	try {
+		const env = new NodeExecutionEnv({ cwd: repo });
+
+		// Create a project-local `.pi/side-agent-start.sh` to verify symlinking + execution.
+		mkdirSync(join(repo, ".pi"), { recursive: true });
+		const startSh = join(repo, ".pi/side-agent-start.sh");
+		writeFileSync(startSh, `#!/usr/bin/env bash\nset -euo pipefail\necho "ran:$1:$3:$PI_SIDE_PARENT_BRANCH"\n`);
+		chmodSync(startSh, 0o755);
+
+		const ctx = BACKGROUND_CONTEXT;
+		const repoCtx = await resolveRepoContext(env, repo, ctx);
+		assert.ok(repoCtx !== null);
+		assert.equal(repoCtx.mainRepoRoot, repo);
+
+		// 1) First allocation creates slot 0001 and writes `.pi/active.lock`.
+		const s1 = "sess-1" as SessionId;
+		const a1 = await allocateWorktree(
+			env,
+			{
+				repo: repoCtx,
+				hint: "Fix Auth",
+				existingAgentIds: new Set(),
+				protectedWorktreePaths: new Set(),
+				session: s1,
+				parentSession: null,
+				parentAgentId: null,
+				depth: 1,
+				parentBranch: "",
+			},
+			ctx,
+		);
+		assert.equal(a1.agentId, "fix-auth");
+		assert.equal(a1.branch, "side-agent/fix-auth");
+		assert.equal(a1.reused, false);
+		assert.ok(a1.worktreePath.endsWith("demo-agent-worktree-0001"));
+		assert.ok(lstatSync(join(a1.worktreePath, ".pi/side-agent-start.sh")).isSymbolicLink());
+
+		const lock1 = await readActiveLock(env, a1.worktreePath, ctx);
+		assert.equal(lock1?.session, s1);
+		assert.equal(lock1?.parentRepo, repo);
+		assert.equal(lock1?.parentBranch, "");
+
+		// Run `.pi/side-agent-start.sh` and verify env/args.
+		const startRes = await runStartScript(
+			env,
+			{
+				mainRepoRoot: a1.mainRepoRoot,
+				parentRepo: a1.parentRepo,
+				parentBranch: a1.parentBranch,
+				worktreePath: a1.worktreePath,
+				agentId: a1.agentId,
+				depth: 1,
+			},
+			ctx,
+		);
+		assert.equal(startRes.ok, true);
+		assert.equal(startRes.output, `ran:${repo}:fix-auth:`);
+
+		// 2) While slot 0001 is locked, second allocation deduplicates slug & creates slot 0002.
+		const s2 = "sess-2" as SessionId;
+		const a2 = await allocateWorktree(
+			env,
+			{
+				repo: repoCtx,
+				hint: "Fix Auth",
+				existingAgentIds: new Set(["fix-auth"]),
+				protectedWorktreePaths: new Set(),
+				session: s2,
+				parentSession: null,
+				parentAgentId: null,
+				depth: 1,
+				parentBranch: "",
+			},
+			ctx,
+		);
+		assert.equal(a2.agentId, "fix-auth-2");
+		assert.ok(a2.worktreePath.endsWith("demo-agent-worktree-0002"));
+
+		// Make an unmerged commit in slot 0001 so we can verify reuse preserves unmerged branch refs!
+		writeFileSync(join(a1.worktreePath, "feature.txt"), "hello\n");
+		runGit(a1.worktreePath, ["add", "feature.txt"]);
+		runGit(a1.worktreePath, ["commit", "-m", "unmerged feature"]);
+
+		// 3) Nested spawn from inside slot 0001 resolves mainRepoRoot and bases on slot 0001's HEAD.
+		const nestedRepoCtx = await resolveRepoContext(env, a1.worktreePath, ctx);
+		assert.ok(nestedRepoCtx !== null);
+		assert.equal(nestedRepoCtx.mainRepoRoot, repo);
+		assert.equal(nestedRepoCtx.checkoutRoot, a1.worktreePath);
+
+		const sNested = "sess-nested" as SessionId;
+		const aNested = await allocateWorktree(
+			env,
+			{
+				repo: nestedRepoCtx,
+				hint: "subtask",
+				existingAgentIds: new Set(["fix-auth", "fix-auth-2"]),
+				protectedWorktreePaths: new Set(),
+				session: sNested,
+				parentSession: s1,
+				parentAgentId: "fix-auth",
+				depth: 2,
+				parentBranch: "side-agent/fix-auth",
+			},
+			ctx,
+		);
+		assert.equal(aNested.parentBranch, "side-agent/fix-auth");
+		assert.equal(aNested.parentRepo, a1.worktreePath);
+		assert.ok(existsSync(join(aNested.worktreePath, "feature.txt")));
+
+		// 4) Wrong session cannot release s1's lock; right session can.
+		assert.equal(await releaseWorktreeLock(env, a1.worktreePath, s2, ctx), false);
+		assert.equal(await releaseWorktreeLock(env, a1.worktreePath, s1, ctx), true);
+
+		// 5) Parent slot protection: while `a1.worktreePath` is protected, a new spawn skips 0001 even though unlocked.
+		const s3 = "sess-3" as SessionId;
+		const a3 = await allocateWorktree(
+			env,
+			{
+				repo: repoCtx,
+				hint: "other",
+				existingAgentIds: new Set(["fix-auth", "fix-auth-2", "subtask"]),
+				protectedWorktreePaths: new Set([a1.worktreePath]),
+				session: s3,
+				parentSession: null,
+				parentAgentId: null,
+				depth: 1,
+				parentBranch: "",
+			},
+			ctx,
+		);
+		assert.ok(a3.worktreePath.endsWith("demo-agent-worktree-0004"));
+
+		// 6) Once unprotected, slot 0001 is reused cleanly AND unmerged `side-agent/fix-auth` still exists!
+		const s4 = "sess-4" as SessionId;
+		const a4 = await allocateWorktree(
+			env,
+			{
+				repo: repoCtx,
+				hint: "reuse-me",
+				existingAgentIds: new Set(["fix-auth", "fix-auth-2", "subtask", "other"]),
+				protectedWorktreePaths: new Set(),
+				session: s4,
+				parentSession: null,
+				parentAgentId: null,
+				depth: 1,
+				parentBranch: "",
+			},
+			ctx,
+		);
+		assert.equal(a4.reused, true);
+		assert.equal(a4.worktreePath, a1.worktreePath);
+		// Unmerged branch ref survived slot recycling!
+		const refCheck = runGit(repo, ["show-ref", "--verify", "refs/heads/side-agent/fix-auth"]);
+		assert.ok(refCheck.includes("refs/heads/side-agent/fix-auth"));
+
+		// 7) Restore s1: its original slot (0001) was recycled, so restoreWorktree re-homes it into a free slot!
+		await releaseWorktreeLock(env, a2.worktreePath, s2, ctx);
+		const restored = await restoreWorktree(
+			env,
+			{
+				mainRepoRoot: repo,
+				originalWorktreePath: a1.worktreePath,
+				branch: "side-agent/fix-auth",
+				agentId: "fix-auth",
+				session: s1,
+				parentSession: null,
+				parentAgentId: null,
+				depth: 1,
+				parentRepo: repo,
+				parentBranch: "",
+				protectedWorktreePaths: new Set(),
+			},
+			ctx,
+		);
+		assert.equal(restored.movedFrom, a1.worktreePath);
+		assert.equal(restored.worktreePath, a2.worktreePath);
+		assert.ok(existsSync(join(restored.worktreePath, "feature.txt")));
+
+		// 8) Orphan lock inspection & reclaim.
+		const scan = await inspectWorktreeLocks(env, repo, new Set([s1, s3, sNested]), ctx);
+		const slot1 = scan.slots.find((s) => s.worktreePath === a1.worktreePath);
+		assert.equal(slot1?.locked, true);
+		assert.equal(slot1?.orphan, true); // s4 is not in activeSessionIds
+		const slot2 = scan.slots.find((s) => s.worktreePath === a2.worktreePath);
+		assert.equal(slot2?.orphan, false); // s1 is active
+
+		await assert.rejects(() => reclaimWorktreeLock(env, repo, repo, ctx), /Refusing to reclaim/);
+		assert.equal(await reclaimWorktreeLock(env, repo, a1.worktreePath, ctx), true);
+		assert.equal(await readActiveLock(env, a1.worktreePath, ctx), null);
+	} finally {
+		cleanup();
+	}
+});

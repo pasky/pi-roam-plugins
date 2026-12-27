@@ -1,0 +1,285 @@
+// Contract for pasky.side-agents:
+// - `SideAgentToolsKind` (`pasky.side-agents.tools`): overrideable AgentTools configuration Thing with per-tool switches
+//   (`start`, `list`, `wait_any`, `manage`) and server-brokered methods for spawning & coordinating worktree sessions.
+// - `SideAgentDirectory`: live directory remote on Server for web UI (sidebar nesting, start-screen per-project toggle,
+//   Cmd+K management & orphan-lock cleanup).
+// - `SideAgentWorker`: per-session worker remote on Server for reading immutable `<side_agent>` metadata, running
+//   auto-provisioning when started from the start screen with the Side agent toggle ON, and awaiting slow start scripts.
+
+import {
+	admin,
+	arr,
+	bool,
+	EpochMs,
+	editor,
+	type IdOf,
+	int,
+	method,
+	nul,
+	obj,
+	oneOf,
+	opt,
+	Server,
+	SessionId,
+	type Static,
+	str,
+	union,
+	viewer,
+	WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
+import { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { AgentTools, ModelChoice, switchSchemas } from "@earendil-works/pi-roam/v1/harness";
+import { SAID_MAX } from "@earendil-works/pi-roam/v1/sessions";
+import { messages } from "./messages.ts";
+import { sideAgentsPlugin } from "./plugin.ts";
+
+export { messages } from "./messages.ts";
+
+/** Maximum nesting depth: 1 = direct child / manual side agent, 2 = grandchild, 3 = great-grandchild (leaf). */
+export const MAX_AGENT_DEPTH = 3;
+
+/** The side-agent tools' switches (each matches its tool name under `pasky__side_agents__tools`). */
+export const SIDE_AGENT_SWITCHES = ["start", "list", "wait_any"] as const;
+
+const { Tool, Disabled } = switchSchemas(SIDE_AGENT_SWITCHES);
+
+/** Live run state of a side-agent session as reported by `SessionSummary` or archive status. */
+export const SideAgentRunState = oneOf("idle", "busy", "failed", "stopped", "archived");
+
+/** Live run state of a side-agent session (see `SideAgentRunState`). */
+export type SideAgentRunState = Static<typeof SideAgentRunState>;
+
+/** Waitable terminal/attention states for `wait_any`. */
+export const WaitTargetState = oneOf("idle", "failed", "stopped", "archived");
+
+/** Waitable target state (see `WaitTargetState`). */
+export type WaitTargetState = Static<typeof WaitTargetState>;
+
+/** Persisted record of one side-agent session. */
+export const SideAgentRecord = obj({
+	session: SessionId,
+	agentId: str({ min: 1, max: 120 }),
+	parentSession: union([SessionId, nul()]),
+	parentAgentId: union([str({ min: 1, max: 120 }), nul()]),
+	depth: int({ min: 1, max: MAX_AGENT_DEPTH }),
+	workspace: WorkspaceId,
+	machine: MachineId,
+	repoRoot: str({ min: 1 }),
+	parentRepo: str({ min: 1 }),
+	parentBranch: str(),
+	worktreePath: str({ min: 1 }),
+	branch: str({ min: 1 }),
+	archived: bool(),
+	createdAt: EpochMs,
+});
+
+/** Persisted record of one side-agent session (see `SideAgentRecord`). */
+export type SideAgentRecord = Static<typeof SideAgentRecord>;
+
+/** A side-agent record enriched with its live session name and run state. */
+export const SideAgentInfo = obj({
+	session: SessionId,
+	name: str(),
+	agentId: str(),
+	parentSession: union([SessionId, nul()]),
+	parentAgentId: union([str(), nul()]),
+	depth: int({ min: 1, max: MAX_AGENT_DEPTH }),
+	worktreePath: str(),
+	branch: str(),
+	parentBranch: str(),
+	state: SideAgentRunState,
+	archived: bool(),
+	createdAt: EpochMs,
+});
+
+/** A side-agent record enriched with live state (see `SideAgentInfo`). */
+export type SideAgentInfo = Static<typeof SideAgentInfo>;
+
+/** Result of `side_agent_start`. */
+export const StartResult = obj({
+	session: SessionId,
+	agentId: str(),
+	depth: int({ min: 1, max: MAX_AGENT_DEPTH }),
+	worktreePath: str(),
+	branch: str(),
+	parentBranch: str(),
+	warnings: arr(str()),
+});
+
+/** Result of `side_agent_start` (see `StartResult`). */
+export type StartResult = Static<typeof StartResult>;
+
+/** Result of `side_agent_list`. */
+export const ListResult = obj({
+	self: union([SideAgentInfo, nul()]),
+	parent: union([SideAgentInfo, nul()]),
+	children: arr(SideAgentInfo),
+	all: arr(SideAgentInfo),
+});
+
+/** Result of `side_agent_list` (see `ListResult`). */
+export type ListResult = Static<typeof ListResult>;
+
+/** Result of `side_agent_wait_any`. */
+export const WaitAnyResult = obj({
+	timedOut: bool(),
+	matched: arr(SideAgentInfo),
+	states: arr(SideAgentInfo),
+});
+
+/** Result of `side_agent_wait_any` (see `WaitAnyResult`). */
+export type WaitAnyResult = Static<typeof WaitAnyResult>;
+
+/** One worktree slot found during lock inspection. */
+export const WorktreeSlotInfo = obj({
+	worktreePath: str(),
+	branch: str(),
+	locked: bool(),
+	orphan: bool(),
+	dirty: bool(),
+	agentId: union([str(), nul()]),
+	session: union([SessionId, nul()]),
+	startedAt: union([str(), nul()]),
+});
+
+/** One worktree slot found during lock inspection (see `WorktreeSlotInfo`). */
+export type WorktreeSlotInfo = Static<typeof WorktreeSlotInfo>;
+
+/** Result of scanning worktree locks for a repo. */
+export const LockScanResult = obj({
+	repoRoot: str(),
+	slots: arr(WorktreeSlotInfo),
+});
+
+/** Result of scanning worktree locks (see `LockScanResult`). */
+export type LockScanResult = Static<typeof LockScanResult>;
+
+/** Result of `autoProvision` on `SideAgentWorker`. */
+export const AutoProvisionResult = obj({
+	provisioned: bool(),
+	record: union([SideAgentRecord, nul()]),
+	startScriptPending: bool(),
+	startScriptError: opt(str()),
+});
+
+/** Result of `autoProvision` (see `AutoProvisionResult`). */
+export type AutoProvisionResult = Static<typeof AutoProvisionResult>;
+
+/** Result of `awaitStartScript` on `SideAgentWorker`. */
+export const StartScriptResult = obj({
+	ok: bool(),
+	output: opt(str()),
+	error: opt(str()),
+});
+
+/** Result of `awaitStartScript` (see `StartScriptResult`). */
+export type StartScriptResult = Static<typeof StartScriptResult>;
+
+/**
+ * Side agents configuration Thing (`pasky.side-agents.tools`): seeded at Global, overridable per workspace/project.
+ * Implements `AgentTools` so it shows under Settings -> Agent tools with per-tool switches.
+ */
+export const SideAgentToolsKind = sideAgentsPlugin.thing("tools", {
+	implements: AgentTools,
+	version: 1,
+	make: { atLeast: { people: editor, agents: admin } },
+	override: true,
+	state: { disabled: Disabled },
+	methods: {
+		switchTool: method(obj({ tool: Tool, on: bool() }), Disabled),
+		/** Spawn a new child side-agent session in an isolated git worktree under the same parent project. */
+		start: method(
+			obj({
+				description: str({ min: 1, max: SAID_MAX }),
+				branchHint: str({ min: 1, max: 120 }),
+				model: opt(ModelChoice),
+			}),
+			StartResult,
+		),
+		/** List this session's parent, direct children, and sibling/project side agents with live run states. */
+		list: method(obj({}), ListResult),
+		/** Wait reactively until any of `sessions` enters one of `states` (default: idle, failed, stopped, archived). */
+		waitAny: method(
+			obj({
+				sessions: arr(SessionId),
+				states: opt(arr(WaitTargetState)),
+				timeoutMs: opt(int({ min: 1_000, max: 600_000 })),
+			}),
+			WaitAnyResult,
+		),
+	},
+	ticks: {
+		read: { label: messages.message("tickRead"), gives: ["disabled"], atLeast: viewer },
+		use: {
+			label: messages.message("tickUse"),
+			for: "agents",
+			gives: ["read", "start", "list", "waitAny"],
+			atLeast: viewer,
+		},
+		edit: {
+			label: messages.message("tickEdit"),
+			gives: ["read", "switchTool"],
+			atLeast: { people: editor, agents: admin },
+		},
+	},
+	input: obj({ disabled: Disabled }),
+	seed: { name: "Side agents", input: { disabled: [] } },
+});
+
+/** Thing ID of a Side agents tools thing. */
+export type SideAgentToolsId = IdOf<typeof SideAgentToolsKind>;
+
+/** Schema for a Side agents tools thing ID. */
+export const SideAgentToolsId = str<SideAgentToolsId>();
+
+/**
+ * Page-facing live directory on the server: streams all tracked side-agent records (for sidebar nesting & Cmd+K
+ * management sheet), persists the per-(person, workspace) "Side agent (worktree)" start-screen toggle, captures
+ * optional branch hints from the start composer, and scans/reclaims orphan worktree locks.
+ */
+export const SideAgentDirectory = sideAgentsPlugin.remote("directory", {
+	version: 1,
+	params: {},
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: {
+		records: arr(SideAgentRecord),
+	},
+	methods: {
+		getToggle: method(obj({ workspace: WorkspaceId }), obj({ enabled: bool() })),
+		setToggle: method(obj({ workspace: WorkspaceId, enabled: bool() }), obj({ enabled: bool() })),
+		setPendingHint: method(obj({ workspace: WorkspaceId, hint: str({ max: 500 }) }), nul()),
+		inspectLocks: method(obj({ workspace: WorkspaceId }), LockScanResult),
+		reclaimLock: method(obj({ workspace: WorkspaceId, worktreePath: str({ min: 1 }) }), obj({ removed: bool() })),
+	},
+	ticks: {
+		use: {
+			gives: ["records", "getToggle", "setToggle", "setPendingHint", "inspectLocks", "reclaimLock"] as const,
+		},
+	},
+});
+
+/**
+ * Per-session worker remote on the server: admitted strictly for `worker:<session>` (and server).
+ * Lets a session's worker read its immutable `<side_agent>` record, auto-provision a worktree if the session was
+ * started from "What do you want to do?" with the Side agent toggle ON, and await slow `.pi/side-agent-start.sh` runs.
+ */
+export const SideAgentWorker = sideAgentsPlugin.remote("worker", {
+	version: 1,
+	params: { session: SessionId },
+	hostAddress: () => Server(),
+	admission: obj({}),
+	state: {
+		record: union([SideAgentRecord, nul()]),
+	},
+	methods: {
+		autoProvision: method(
+			obj({
+				machine: MachineId,
+				folder: str({ min: 1 }),
+			}),
+			AutoProvisionResult,
+		),
+		awaitStartScript: method(obj({}), StartScriptResult),
+	},
+});
