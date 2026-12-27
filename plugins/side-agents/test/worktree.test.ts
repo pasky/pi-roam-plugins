@@ -173,8 +173,8 @@ test("worktree allocation, reuse, lock ownership, dirty skip, parent protection,
 		runGit(a1.worktreePath, ["add", "feature.txt"]);
 		runGit(a1.worktreePath, ["commit", "-m", "unmerged feature"]);
 
-		// 3) Nested spawn from inside slot 0001 resolves mainRepoRoot and bases on slot 0001's HEAD.
-		const nestedRepoCtx = await resolveRepoContext(env, a1.worktreePath, ctx);
+		// 3) Nested spawn from inside slot 0001 passes `a1.mainRepoRoot` as `poolRootOverride` so it shares the pool.
+		const nestedRepoCtx = await resolveRepoContext(env, a1.worktreePath, ctx, a1.mainRepoRoot);
 		assert.ok(nestedRepoCtx !== null);
 		assert.equal(nestedRepoCtx.mainRepoRoot, repo);
 		assert.equal(nestedRepoCtx.checkoutRoot, a1.worktreePath);
@@ -279,6 +279,65 @@ test("worktree allocation, reuse, lock ownership, dirty skip, parent protection,
 		await assert.rejects(() => reclaimWorktreeLock(env, repo, repo, ctx), /Refusing to reclaim/);
 		assert.equal(await reclaimWorktreeLock(env, repo, a1.worktreePath, ctx), true);
 		assert.equal(await readActiveLock(env, a1.worktreePath, ctx), null);
+	} finally {
+		cleanup();
+	}
+});
+
+test("spawning from a project that is itself a linked git worktree uses that project's name, pool, and .pi scripts", async () => {
+	const { root, repo: upstream, cleanup } = makeTempRepo("irssi-llmagent");
+	try {
+		// Create a project checkout `muaddib` that is itself a linked git worktree of `irssi-llmagent`.
+		const muaddib = join(root, "muaddib");
+		runGit(upstream, ["worktree", "add", "-b", "muaddib", muaddib, "HEAD"]);
+
+		// Put `.pi/side-agent-start.sh` ONLY inside `muaddib/.pi/` (not `irssi-llmagent/.pi/`).
+		mkdirSync(join(muaddib, ".pi"), { recursive: true });
+		const startSh = join(muaddib, ".pi/side-agent-start.sh");
+		writeFileSync(startSh, `#!/usr/bin/env bash\nset -euo pipefail\necho "muaddib-boot:$1:$3"\n`);
+		chmodSync(startSh, 0o755);
+
+		const env = new NodeExecutionEnv({ cwd: muaddib });
+		const ctx = BACKGROUND_CONTEXT;
+		const repoCtx = await resolveRepoContext(env, muaddib, ctx);
+		assert.ok(repoCtx !== null);
+		assert.equal(repoCtx.mainRepoRoot, muaddib);
+		assert.equal(repoCtx.repoBasename, "muaddib");
+
+		const allocated = await allocateWorktree(
+			env,
+			{
+				repo: repoCtx,
+				hint: "check-bot",
+				existingAgentIds: new Set(),
+				protectedWorktreePaths: new Set(),
+				session: "sess-muaddib" as SessionId,
+				parentSession: null,
+				parentAgentId: null,
+				depth: 1,
+				parentBranch: "",
+			},
+			ctx,
+		);
+		assert.ok(allocated.worktreePath.endsWith("muaddib-agent-worktree-0001"));
+		assert.equal(allocated.mainRepoRoot, muaddib);
+		assert.equal(allocated.parentRepo, muaddib);
+		assert.ok(lstatSync(join(allocated.worktreePath, ".pi/side-agent-start.sh")).isSymbolicLink());
+
+		const boot = await runStartScript(
+			env,
+			{
+				mainRepoRoot: allocated.mainRepoRoot,
+				parentRepo: allocated.parentRepo,
+				parentBranch: allocated.parentBranch,
+				worktreePath: allocated.worktreePath,
+				agentId: allocated.agentId,
+				depth: 1,
+			},
+			ctx,
+		);
+		assert.equal(boot.ok, true);
+		assert.equal(boot.output, `muaddib-boot:${muaddib}:check-bot`);
 	} finally {
 		cleanup();
 	}

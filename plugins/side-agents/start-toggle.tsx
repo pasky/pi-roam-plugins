@@ -33,7 +33,7 @@ const IS_MAC = typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navig
 /** Extract the plain text currently typed in the composer container for branch-slug hints. */
 function readComposerDraftText(composerEl: Element | null): string {
 	if (composerEl === null) return "";
-	const editable = composerEl.querySelector<HTMLElement>('[contenteditable="true"], textarea');
+	const editable = composerEl.querySelector<HTMLElement>('[data-message], [contenteditable="true"], textarea');
 	return (editable?.textContent ?? (editable as HTMLTextAreaElement | null)?.value ?? "").trim().slice(0, 400);
 }
 
@@ -179,23 +179,34 @@ function StartToggleButton({ workspace, focus }: { readonly workspace: Workspace
 	// Single authoritative key handler via Pi Roam's command dispatcher (`keys: ["mod+s"]`).
 	useCommand(ToggleSideAgent, api !== undefined ? toggle : undefined);
 
-	// Non-blockingly capture the prompt text right before StartComposer submits so the allocated branch gets a
-	// descriptive kebab-case slug instead of a generic fallback.
+	// Capture the prompt text debounced while typing AND right before StartComposer submits so the hint is already
+	// on the server before StartComposer unmounts on navigation, giving manual branches a clean descriptive slug.
 	useEffect(() => {
 		if (api === undefined) return;
 		const composer = anchorRef.current?.closest("[data-composer]") ?? null;
 		if (composer === null) return;
 
+		let debounceTimer: ReturnType<typeof setTimeout> | undefined;
+		let lastSent = "";
+
 		const sendHint = () => {
 			if (!enabledRef.current) return;
 			const hint = readComposerDraftText(composer);
-			if (hint.length === 0) return;
+			if (hint.length === 0 || hint === lastSent) return;
+			lastSent = hint;
 			void hintRunRef.current((ctx) => api.setPendingHint({ workspace, hint }, ctx));
+		};
+
+		const onInput = () => {
+			if (!enabledRef.current) return;
+			clearTimeout(debounceTimer);
+			debounceTimer = setTimeout(sendHint, 250);
 		};
 
 		const onKeyDown = (event: Event) => {
 			const ke = event as KeyboardEvent;
 			if (ke.key === "Enter" && !ke.shiftKey && !ke.altKey && !ke.ctrlKey && !ke.metaKey && !ke.isComposing) {
+				clearTimeout(debounceTimer);
 				sendHint();
 			}
 		};
@@ -203,13 +214,17 @@ function StartToggleButton({ workspace, focus }: { readonly workspace: Workspace
 		const onPointerDown = (event: Event) => {
 			const target = event.target as HTMLElement | null;
 			if (target?.closest('button[type="submit"], [data-composer-send]') != null) {
+				clearTimeout(debounceTimer);
 				sendHint();
 			}
 		};
 
+		composer.addEventListener("input", onInput, true);
 		composer.addEventListener("keydown", onKeyDown, true);
 		composer.addEventListener("pointerdown", onPointerDown, true);
 		return () => {
+			clearTimeout(debounceTimer);
+			composer.removeEventListener("input", onInput, true);
 			composer.removeEventListener("keydown", onKeyDown, true);
 			composer.removeEventListener("pointerdown", onPointerDown, true);
 		};

@@ -207,13 +207,19 @@ async function gitMust(env: ExecutionEnv, cwd: string, args: readonly string[], 
 }
 
 /**
- * Inspect `folder` and resolve its git repository context (both the checkout root and the shared main repo root).
+ * Inspect `folder` and resolve its git repository context.
+ * - For depth-1 projects (including projects that are themselves linked git worktrees, like `muaddib` inside
+ *   `irssi-llmagent`), `mainRepoRoot` is the checkout's own `--show-toplevel`, so the worktree pool and
+ *   `.pi/side-agent-*` scripts live beside/inside the project you actually spawned from.
+ * - For nested side agents (depth >= 2), callers pass `poolRootOverride = parentRecord.repoRoot` so all nesting
+ *   levels share the top-level project's worktree pool and `.pi/side-agent-*` scripts.
  * Returns `null` if `folder` is not inside a git work tree.
  */
 export async function resolveRepoContext(
 	env: ExecutionEnv,
 	folder: string,
 	context: Context,
+	poolRootOverride?: string,
 ): Promise<RepoContext | null> {
 	const top = await git(env, folder, ["rev-parse", "--show-toplevel"], context);
 	if (top.exitCode !== 0) return null;
@@ -232,32 +238,12 @@ export async function resolveRepoContext(
 	const rawBranch = branchRes.exitCode === 0 ? branchRes.stdout.trim() : "";
 	const currentBranch = rawBranch === "HEAD" ? "" : rawBranch;
 
-	// Resolve main repository root via --git-common-dir so nested worktrees share the main repo's pool & .pi scripts.
-	const common = await git(env, checkoutRoot, ["rev-parse", "--path-format=absolute", "--git-common-dir"], context);
-	let mainRepoRoot = checkoutRoot;
-	if (common.exitCode === 0) {
-		const commonDir = trimTrailingSlash(common.stdout.trim());
-		if (commonDir.endsWith("/.git")) {
-			mainRepoRoot = parentDir(commonDir);
-		} else if (commonDir !== "") {
-			// Fallback if older git didn't support --path-format=absolute or bare repo.
-			const abs = commonDir.startsWith("/") ? commonDir : joinPath(checkoutRoot, commonDir);
-			if (abs.endsWith("/.git")) mainRepoRoot = parentDir(abs);
-		}
-	} else {
-		const fallback = await git(env, checkoutRoot, ["rev-parse", "--git-common-dir"], context);
-		if (fallback.exitCode === 0) {
-			const raw = trimTrailingSlash(fallback.stdout.trim());
-			const abs = raw.startsWith("/") ? raw : joinPath(checkoutRoot, raw);
-			if (abs.endsWith("/.git")) mainRepoRoot = parentDir(abs);
-		}
-	}
-
-	const canonMain = await env.canonicalPath(mainRepoRoot, context);
-	if (canonMain.ok) mainRepoRoot = trimTrailingSlash(canonMain.value);
-
 	const canonCheckout = await env.canonicalPath(checkoutRoot, context);
 	const resolvedCheckout = canonCheckout.ok ? trimTrailingSlash(canonCheckout.value) : checkoutRoot;
+
+	let mainRepoRoot = poolRootOverride ? trimTrailingSlash(poolRootOverride) : resolvedCheckout;
+	const canonMain = await env.canonicalPath(mainRepoRoot, context);
+	if (canonMain.ok) mainRepoRoot = trimTrailingSlash(canonMain.value);
 
 	return {
 		mainRepoRoot,

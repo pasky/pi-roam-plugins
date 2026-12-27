@@ -518,7 +518,7 @@ export default defineFacet((host, self) => {
 						}
 
 						const machineHost = await reachHostOrThrow(connections.value, parentSession, machine, root);
-						const repo = await resolveRepoContext(machineHost.env, folder, root);
+						const repo = await resolveRepoContext(machineHost.env, folder, root, parentRecord?.repoRoot);
 						if (repo === null) {
 							throw new PluginError(
 								sideAgentsPlugin.id("not-git"),
@@ -995,9 +995,8 @@ export default defineFacet((host, self) => {
 							return { provisioned: false, record: null, startScriptPending: false };
 						}
 
-						const hint =
-							takePendingHint(enabledPerson, parentWorkspace) ??
-							(live.name && live.name !== "New session" ? live.name : "task");
+						const standIn = live.name === "" || live.name === "Session" || live.name === "New session";
+						const hint = takePendingHint(enabledPerson, parentWorkspace) ?? (!standIn ? live.name : "task");
 
 						const record = await withRepoLock(`${machine}:${repo.mainRepoRoot}`, async () => {
 							// Double-check inside lock in case a concurrent call already provisioned.
