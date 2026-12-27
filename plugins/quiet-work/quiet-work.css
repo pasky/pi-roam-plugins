@@ -1,0 +1,200 @@
+/*
+ * Unlayered transcript styles for `pasky.quiet-work`:
+ * - Indents committed & streaming thoughts under a quiet vertical rule so they don't share the flush-left margin of answers.
+ * - Frames inline tool call previews (`[data-inline-call]`) into quiet surface cards and softens bold ticker verbs.
+ * - Optionally applies a gentle recess (opacity 0.85 -> 1 on hover/focus) to thought & tool rows ONLY;
+ *   intermediate (`note`) and final (`final`) assistant responses always stay at full contrast.
+ * - Styles the clickable scrollbar edge tick marking the latest final response (overlaid on the existing scrollbar edge,
+ *   never doubling it).
+ */
+
+:root {
+	--pasky-quiet-tick-color: oklch(55% 0.13 158.68);
+	--pasky-quiet-tick-glow: color-mix(in oklch, var(--pasky-quiet-tick-color) 35%, transparent);
+	--pasky-quiet-rule-color: color-mix(in oklch, var(--semantic-color-border-secondary) 85%, transparent);
+}
+
+:root[data-color-scheme="dark"] {
+	--pasky-quiet-tick-color: oklch(86% 0.085 158.68);
+	--pasky-quiet-tick-glow: color-mix(in oklch, var(--pasky-quiet-tick-color) 48%, transparent);
+}
+
+@media (prefers-color-scheme: dark) {
+	:root:not([data-color-scheme]) {
+		--pasky-quiet-tick-color: oklch(86% 0.085 158.68);
+		--pasky-quiet-tick-glow: color-mix(in oklch, var(--pasky-quiet-tick-color) 48%, transparent);
+	}
+}
+
+/* Give final answers breathing room below the transcript's top fade when scrolled into view. */
+[data-transcript-answer="final"],
+[data-row-key]:has([data-transcript-answer="final"]) {
+	scroll-margin-block-start: 48px;
+}
+
+/* Subtle arrival pulse when jumping to the start of the latest final response. */
+@keyframes pasky-quiet-jump-pulse {
+	0% {
+		box-shadow: 0 0 0 0 var(--pasky-quiet-tick-glow);
+	}
+	35% {
+		box-shadow: 0 0 0 4px color-mix(in oklch, var(--pasky-quiet-tick-color) 24%, transparent);
+	}
+	100% {
+		box-shadow: 0 0 0 0 transparent;
+	}
+}
+
+[data-transcript-answer="final"][data-pasky-jump-pulse] {
+	border-radius: var(--semantic-dimension-radius-small, 6px);
+	animation: pasky-quiet-jump-pulse 750ms ease-out;
+}
+
+/* ==========================================================================
+   1. Indented, quietly ruled thoughts (committed ThoughtRow + streaming detail)
+   ========================================================================== */
+
+:root[data-pasky-quiet-work="on"] [data-row-key]:has([data-transcript-thought-row]) > * > :nth-child(2) > *,
+:root[data-pasky-quiet-work="on"] [data-transcript-thought] {
+	padding-inline-start: 16px;
+	margin-inline-start: 7px;
+	border-inline-start: 1px solid var(--pasky-quiet-rule-color);
+	font-size: 0.8125rem;
+	line-height: 1.48;
+	color: color-mix(in oklch, var(--semantic-color-text-secondary) 86%, var(--semantic-color-background-canvas));
+}
+
+/* ==========================================================================
+   2. Quiet framed inline tool previews & calmer step ticker lines
+   ========================================================================== */
+
+:root[data-pasky-quiet-work="on"] [data-transcript-step-row],
+:root[data-pasky-quiet-work="on"] [data-transcript-activity] {
+	--semantic-color-text-primary: color-mix(
+		in oklch,
+		var(--semantic-color-text-secondary) 40%,
+		var(--semantic-color-text-primary)
+	);
+}
+
+:root[data-pasky-quiet-work="on"] [data-transcript-step-row]:hover,
+:root[data-pasky-quiet-work="on"] [data-transcript-activity]:hover {
+	--semantic-color-text-primary: inherit;
+}
+
+/* Pair a step header line tightly with its inline results row immediately below it. */
+:root[data-pasky-quiet-work="on"]
+	[data-row-key]:has([data-transcript-step-row]):has(+ [data-row-key] [data-transcript-results]) {
+	padding-block-end: 2px;
+}
+
+:root[data-pasky-quiet-work="on"]
+	[data-row-key]:has([data-transcript-step-row])
+	+ [data-row-key]:has([data-transcript-results]) {
+	padding-block-start: 2px;
+}
+
+/* Quiet bordered surface frame around inline-calls previews (bash, codemode, edit, write). */
+:root[data-pasky-quiet-work="on"] [data-transcript-results] [data-inline-call] {
+	background: var(--semantic-color-background-surface);
+	border: 1px solid color-mix(in oklch, var(--semantic-color-border-secondary) 75%, transparent);
+	border-radius: var(--semantic-dimension-radius-medium, 8px);
+	padding: 8px 10px;
+	transition: border-color 150ms ease;
+}
+
+:root[data-pasky-quiet-work="on"] [data-transcript-results] [data-inline-call]:is(:hover, :focus-within) {
+	border-color: var(--semantic-color-border-secondary);
+}
+
+/* Soften loud syntax colors inside inline tool previews until hovered/focused. */
+:root[data-pasky-quiet-work="on"] [data-transcript-results] [data-inline-call] pre {
+	filter: saturate(0.6) brightness(0.95);
+	transition: filter 150ms ease;
+}
+
+:root[data-pasky-quiet-work="on"] [data-transcript-results] [data-inline-call]:is(:hover, :focus-within) pre {
+	filter: none;
+}
+
+/* ==========================================================================
+   3. Gentle work recess (thoughts & tool rows only; NEVER assistant answers)
+   ========================================================================== */
+
+:root[data-pasky-quiet-work="on"][data-pasky-quiet-recess="on"]
+	[data-row-key]:is(
+		:has([data-transcript-thought-row]),
+		:has([data-transcript-step-row]),
+		:has([data-transcript-results]),
+		:has([data-transcript-call]),
+		:has([data-transcript-activity])
+	):not(:has([data-transcript-working])) {
+	opacity: 0.85;
+	transition: opacity 150ms ease;
+}
+
+:root[data-pasky-quiet-work="on"][data-pasky-quiet-recess="on"]
+	[data-row-key]:is(
+		:has([data-transcript-thought-row]),
+		:has([data-transcript-step-row]),
+		:has([data-transcript-results]),
+		:has([data-transcript-call]),
+		:has([data-transcript-activity])
+	):is(:hover, :focus-within) {
+	opacity: 1;
+}
+
+/* ==========================================================================
+   4. Scrollbar edge tick overlay (sits over existing scrollbar; zero extra track)
+   ========================================================================== */
+
+[data-pasky-edge-tick-rail] {
+	position: absolute;
+	inset-block: 6px;
+	inset-inline-end: 0;
+	z-index: 2;
+	pointer-events: none;
+	background: transparent;
+	border: 0;
+	user-select: none;
+}
+
+[data-pasky-edge-tick="latest"] {
+	position: absolute;
+	inset-inline: 0;
+	margin-inline: auto;
+	inline-size: 4px;
+	padding: 0;
+	border: 0;
+	border-radius: 999px;
+	background: var(--pasky-quiet-tick-color);
+	box-shadow: 0 0 6px var(--pasky-quiet-tick-glow);
+	opacity: 0.82;
+	pointer-events: auto;
+	cursor: pointer;
+	transition:
+		opacity 140ms ease,
+		inline-size 140ms ease,
+		box-shadow 140ms ease;
+}
+
+/* Generous invisible click target around the thin 4px bar without obstructing the rest of the scrollbar. */
+[data-pasky-edge-tick="latest"]::after {
+	content: "";
+	position: absolute;
+	inset: -4px -5px;
+}
+
+[data-pasky-edge-tick="latest"]:hover,
+[data-pasky-edge-tick="latest"]:focus-visible {
+	opacity: 1;
+	inline-size: 6px;
+	box-shadow: 0 0 10px var(--pasky-quiet-tick-glow);
+	outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	[data-transcript-answer="final"][data-pasky-jump-pulse] {
+		animation: none;
+	}
+}

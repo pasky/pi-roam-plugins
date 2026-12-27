@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "pasky.quiet-work",
+	"version": "0.1.0",
+	"title": "Quiet work",
+	"description": "Visually separates assistant responses from intermediate work: frames inline tool previews, indents thoughts, gently recesses tool and thought rows while keeping all assistant answers crisp, and adds a clickable scrollbar edge tick for the latest final response.",
+	"requires": ["pi.transcript", "pi.preferences", "pi.commands"]
+}

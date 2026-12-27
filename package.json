@@ -5,6 +5,7 @@
 	"exports": {
 		"./inline-calls/contract": "./plugins/inline-calls/contract.ts",
 		"./mono-prose/contract": "./plugins/mono-prose/contract.ts",
+		"./quiet-work/contract": "./plugins/quiet-work/contract.ts",
 		"./session-summary/contract": "./plugins/session-summary/contract.ts"
 	},
 	"private": true,
