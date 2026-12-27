@@ -173,9 +173,10 @@
 		+ [data-row-key] [data-transcript-results] [data-inline-call]
 	):not(:has(+ [data-row-key] [data-inline-wide]))
 	[data-transcript-step-row] {
+	/* Drive Ticker.Line's height through its own size token so Ticker.Track stays vertically centered. */
+	--semantic-dimension-size-large: 32px;
 	box-sizing: border-box;
 	inline-size: 100%;
-	block-size: 32px;
 	padding-inline: 11px;
 	background: var(--pasky-quiet-card-head);
 	border: 1px solid var(--pasky-quiet-card-border);
