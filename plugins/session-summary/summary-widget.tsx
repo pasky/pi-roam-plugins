@@ -55,12 +55,28 @@ export function SummaryComposerPart({ where }: ComposerButtonProps) {
 	return <SessionSummaryBridge session={where.session} />;
 }
 
+/** Place `node` directly before `before` inside `parent`, preserving focus across cross-parent moves. */
+function placeBeforePreservingFocus(parent: HTMLElement, node: HTMLElement, before: Element | null): void {
+	const doc = parent.ownerDocument;
+	const focused = doc.activeElement;
+	if (node.parentElement === parent && typeof parent.moveBefore === "function") {
+		parent.moveBefore(node, before);
+		return;
+	}
+	parent.insertBefore(node, before);
+	if (focused instanceof HTMLElement && node.contains(focused) && doc.activeElement !== focused) {
+		focused.focus({ preventScroll: true });
+	}
+}
+
 /**
  * Finds the Coding app's dock row (`dockLine`, right above `[data-composer]` inside `[data-main-foot]`) and creates a
  * dedicated mount element inside it so the summary sits on the left side opposite Share / Add people.
+ * When `[data-subagents-bar]` is mounted, portals inside it after the chip so `.dockStart` keeps its full flex width
+ * and the built-in Subagents popover keeps its full `--anchor-width`.
  * Skips subagent panes (which have no built-in `.dockLine` and shouldn't repeat the main session's summary).
  */
-function useDockSummarySlot(anchorRef: React.RefObject<HTMLSpanElement | null>): {
+export function useDockSummarySlot(anchorRef: React.RefObject<HTMLSpanElement | null>): {
 	readonly slot: HTMLDivElement | null;
 	readonly suppressFallback: boolean;
 } {
@@ -76,55 +92,102 @@ function useDockSummarySlot(anchorRef: React.RefObject<HTMLSpanElement | null>):
 			setState({ slot: null, suppressFallback: true });
 			return;
 		}
-		const dock = anchor.closest("[data-main-foot]");
+		const dock = anchor.closest<HTMLElement>("[data-main-foot]");
 		if (dock === null) return;
 
-		let mount: HTMLDivElement | null = null;
+		const doc = dock.ownerDocument;
+		const composer = anchor.closest<HTMLElement>("[data-composer]");
+		const mount = doc.createElement("div");
+		mount.setAttribute("data-pasky-summary-slot", "");
 
-		const findBuiltInDockLine = (): Element | null => {
+		let observedLine: HTMLElement | null = null;
+		let lineObserver: MutationObserver | undefined;
+		let observedStart: HTMLElement | null = null;
+		let startObserver: MutationObserver | undefined;
+		let mounted = false;
+
+		const findBuiltInDockLine = (): HTMLElement | null => {
 			for (const child of dock.children) {
-				if (child.hasAttribute("data-composer")) return null;
+				if (!(child instanceof HTMLElement)) continue;
+				if (child === composer || child.hasAttribute("data-composer")) return null;
 				if (!child.hasAttribute("data-pasky-dock-line")) return child;
 			}
 			return null;
 		};
 
-		const attach = (): boolean => {
-			if (mount?.isConnected) return true;
-			const first = findBuiltInDockLine();
-			if (first === null) return false;
-			const created = document.createElement("div");
-			created.setAttribute("data-pasky-summary-slot", "");
-			// Insert right after `.dockStart` (SubagentsBar wrapper) so SubagentsBar stays far-left when present and
-			// the summary takes the remaining left space opposite dock meta / Elevated / Share.
-			const after = first.firstElementChild;
-			if (
-				after !== null &&
-				!after.hasAttribute("data-coding-here") &&
-				!after.hasAttribute("data-coding-elevated") &&
-				!after.hasAttribute("data-pasky-dock-meta")
-			) {
-				after.insertAdjacentElement("afterend", created);
-			} else {
-				first.prepend(created);
+		const findDockStart = (dockLine: HTMLElement): HTMLElement | null => {
+			for (const child of dockLine.children) {
+				if (!(child instanceof HTMLElement)) continue;
+				if (
+					child === mount ||
+					child.hasAttribute("data-pasky-summary-slot") ||
+					child.hasAttribute("data-coding-here") ||
+					child.hasAttribute("data-coding-elevated") ||
+					child.hasAttribute("data-pasky-dock-meta")
+				) {
+					continue;
+				}
+				return child;
 			}
-			mount = created;
-			setState({ slot: created, suppressFallback: false });
-			return true;
+			return null;
 		};
 
-		let observer: MutationObserver | undefined;
-		if (!attach()) {
-			observer = new MutationObserver(() => {
-				if (attach()) observer?.disconnect();
-			});
-			observer.observe(dock, { childList: true });
-		}
+		const attach = (): void => {
+			const dockLine = findBuiltInDockLine();
+			if (dockLine === null) {
+				lineObserver?.disconnect();
+				observedLine = null;
+				startObserver?.disconnect();
+				observedStart = null;
+				return;
+			}
+
+			const dockStart = findDockStart(dockLine);
+			const subagentsBar = dockLine.querySelector<HTMLElement>("[data-subagents-bar]");
+
+			if (subagentsBar !== null) {
+				if (mount.parentElement !== subagentsBar || mount.nextElementSibling !== null) {
+					placeBeforePreservingFocus(subagentsBar, mount, null);
+				}
+			} else {
+				const before = dockStart !== null ? dockStart.nextElementSibling : dockLine.firstElementChild;
+				if (before !== mount) {
+					placeBeforePreservingFocus(dockLine, mount, before);
+				}
+			}
+
+			if (observedLine !== dockLine) {
+				lineObserver?.disconnect();
+				observedLine = dockLine;
+				lineObserver = new MutationObserver(() => attach());
+				lineObserver.observe(dockLine, { childList: true });
+			}
+
+			const watchStart = subagentsBar?.parentElement ?? dockStart;
+			if (observedStart !== watchStart) {
+				startObserver?.disconnect();
+				observedStart = watchStart;
+				if (watchStart !== null && watchStart !== dockLine) {
+					startObserver = new MutationObserver(() => attach());
+					startObserver.observe(watchStart, { childList: true });
+				}
+			}
+
+			if (!mounted) {
+				mounted = true;
+				setState({ slot: mount, suppressFallback: false });
+			}
+		};
+
+		attach();
+		const dockObserver = new MutationObserver(() => attach());
+		dockObserver.observe(dock, { childList: true });
 
 		return () => {
-			observer?.disconnect();
-			mount?.remove();
-			mount = null;
+			dockObserver.disconnect();
+			lineObserver?.disconnect();
+			startObserver?.disconnect();
+			mount.remove();
 			setState({ slot: null, suppressFallback: false });
 		};
 	}, [anchorRef]);

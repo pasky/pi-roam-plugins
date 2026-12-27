@@ -25,15 +25,15 @@
 	display: none;
 }
 
-/* When SubagentsBar is also visible in the same row, let it size to its chip while keeping .dockStart's
- * margin-inline-end (--transcript-composer-hang-inset) that compensates for [data-subagents-bar]'s negative
- * margin-inline, so the dock row's flex gap stays clear before the summary. */
-[data-main-foot] > :has(> [data-pasky-summary-slot]:not(:empty)) > :has([data-subagents-bar]) {
-	flex: 0 1 auto;
-}
-
-[data-main-foot] > :has([data-subagents-bar]) > [data-pasky-summary-slot] {
-	margin-inline-start: 0;
+/* Inside `[data-subagents-bar]`, the bar itself already hangs by `--transcript-composer-hang-inset` and fills
+ * `.dockStart` so the Subagents popover's `--anchor-width` stays full width. Claim remaining space after the chip
+ * without squeezing the chip, matching `.dockLine`'s gap. */
+[data-subagents-bar] > [data-pasky-summary-slot] {
+	flex: 1 1 0;
+	margin-inline-start: calc(
+		var(--semantic-dimension-space-gap-small, 0.5rem) -
+		var(--semantic-dimension-space-gap-x-small, 0.25rem)
+	);
 }
 
 /* Ensure the dock row remains visible and floating over the transcript edge even without Share or Subagents. */
