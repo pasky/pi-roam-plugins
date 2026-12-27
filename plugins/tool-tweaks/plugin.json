@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "pasky.tool-tweaks",
+	"version": "0.1.0",
+	"title": "Tool tweaks",
+	"description": "Small tool-behavior tweaks: marks read, edit, and write as sequential so mixed file/bash batches don't race, and makes agent-to-agent send steer active runs by default.",
+	"requires": ["pi.harness"]
+}

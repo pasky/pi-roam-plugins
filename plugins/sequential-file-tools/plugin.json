@@ -1,8 +1,0 @@
-{
-	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
-	"name": "pasky.sequential-file-tools",
-	"version": "0.1.0",
-	"title": "Sequential file tools",
-	"description": "Marks read, edit, and write as sequential so mixed file/bash tool batches run in order instead of racing; bash-only batches stay parallel.",
-	"requires": ["pi.harness", "pi.tools"]
-}
