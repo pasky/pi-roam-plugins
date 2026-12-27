@@ -53,6 +53,14 @@ function sortByActivity(rows: readonly SubagentRow[]): SubagentRow[] {
 	return [...rows].sort((a, b) => b.lastActivityAt - a.lastActivityAt);
 }
 
+/** Matches built-in `pi.subagents` active ordering: busy subagents first, then newest activity first. */
+function sortActive(rows: readonly SubagentRow[]): SubagentRow[] {
+	return [...rows].sort((a, b) => {
+		const busyDiff = Number(b.run.kind === "busy") - Number(a.run.kind === "busy");
+		return busyDiff !== 0 ? busyDiff : b.lastActivityAt - a.lastActivityAt;
+	});
+}
+
 /** Quiet footer icon + popover shown on the right side of the main composer only when all subagents are archived. */
 function ArchivedSubagentsFooter({ where }: ComposerButtonProps) {
 	const open = useOpenConversation();
@@ -70,6 +78,37 @@ function ArchivedSubagentsTrigger({
 	readonly open: OpenConversation;
 }) {
 	const hold = useSessionAgent(session, READ_FOOTER);
+	const rows = useMemo(
+		() => (hold.kind === "ready" ? sortByActivity(hold.held.data.archivedSubagents.rows) : []),
+		[hold],
+	);
+
+	if (hold.kind !== "ready") return null;
+	const { subagents, main } = hold.held.data;
+	// Only show in the main conversation, and only when every subagent is archived (built-in bar is hidden).
+	if (conversation !== undefined && main !== undefined && conversation !== main) return null;
+	if (subagents.rows.length > 0 || rows.length === 0) return null;
+
+	// Mount popup/action state inside a child so restoring a subagent unmounts and resets open state cleanly.
+	return <ArchivedSubagentsPopover archiver={hold.held.can.archive} open={open} rows={rows} />;
+}
+
+function ArchivedSubagentsPopover({
+	rows,
+	archiver,
+	open,
+}: {
+	readonly rows: readonly SubagentRow[];
+	readonly archiver:
+		| {
+				readonly archiveAgent: (
+					args: { readonly conversation: ConversationKey; readonly archived: boolean },
+					ctx: Parameters<Parameters<ReturnType<typeof useAction>["run"]>[0]>[0],
+				) => Promise<unknown>;
+		  }
+		| undefined;
+	readonly open: OpenConversation;
+}) {
 	const popup = usePopup();
 	const action = useAction();
 	const { t } = useMessages(messages);
@@ -92,18 +131,6 @@ function ArchivedSubagentsTrigger({
 		[onOpenChange, open],
 	);
 
-	const rows = useMemo(
-		() => (hold.kind === "ready" ? sortByActivity(hold.held.data.archivedSubagents.rows) : []),
-		[hold],
-	);
-
-	if (hold.kind !== "ready") return null;
-	const { subagents, main } = hold.held.data;
-	// Only show in the main conversation, and only when every subagent is archived (built-in bar is hidden).
-	if (conversation !== undefined && main !== undefined && conversation !== main) return null;
-	if (subagents.rows.length > 0 || rows.length === 0) return null;
-
-	const archiver = hold.held.can.archive;
 	const restore = (target: ConversationKey) => {
 		if (archiver === undefined) return;
 		void action.run((ctx) => archiver.archiveAgent({ conversation: target, archived: false }, ctx));
@@ -209,11 +236,15 @@ function SubagentCommandList({ session, open }: { readonly session: SessionId; r
 	const hold = useSessionAgent(session, READ_COMMANDS);
 	if (hold.kind !== "ready") return null;
 
-	const active = sortByActivity(hold.held.data.subagents.rows).map((row) => ({ row, archived: false as const }));
+	const active = sortActive(hold.held.data.subagents.rows).map((row) => ({ row, archived: false as const }));
 	const archived = sortByActivity(hold.held.data.archivedSubagents.rows).map((row) => ({
 		row,
 		archived: true as const,
 	}));
+	const archivedNameCounts = new Map<string, number>();
+	for (const { row } of archived) {
+		archivedNameCounts.set(row.name, (archivedNameCounts.get(row.name) ?? 0) + 1);
+	}
 	const listed = [...active, ...archived];
 	const ranked =
 		query === ""
@@ -226,14 +257,18 @@ function SubagentCommandList({ session, open }: { readonly session: SessionId; r
 
 	return (
 		<CommandGroup title={messages.message("listTitle")}>
-			{ranked.map(({ row, archived: isArchived }) => (
-				<CommandItem
-					hint={isArchived ? t("archived") : row.run.kind === "busy" ? t("working") : undefined}
-					key={row.conversation}
-					onPick={() => open(row.conversation)}
-					title={row.name}
-				/>
-			))}
+			{ranked.map(({ row, archived: isArchived }) => {
+				const hint = isArchived
+					? (archivedNameCounts.get(row.name) ?? 0) > 1
+						? `${t("archived")} · #${row.conversation}`
+						: t("archived")
+					: row.run.kind === "busy"
+						? t("working")
+						: undefined;
+				return (
+					<CommandItem hint={hint} key={row.conversation} onPick={() => open(row.conversation)} title={row.name} />
+				);
+			})}
 		</CommandGroup>
 	);
 }

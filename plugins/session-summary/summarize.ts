@@ -348,15 +348,17 @@ export function buildSummaryPrompt(input: {
  */
 export function sanitizeSummary(raw: string, maxChars: number = SUMMARY_NAME_MAX): string {
 	let text = raw.replace(/[\s\p{Cc}]+/gu, " ").trim();
-	// Unwrap echoed <summary>…</summary> tags (including nested, truncated, or quoted wrappers).
+	// Unwrap outer echoed <summary>…</summary> wrappers (including nested, quoted, or truncated outer tags)
+	// without touching legitimate inner `<summary>` mentions inside a title (e.g. HTML/Markdown discussions).
 	for (;;) {
 		const prev = text;
-		const tagged = text.match(/<summary>([\s\S]*?)<\/summary>/i);
-		if (tagged?.[1] !== undefined) text = tagged[1].trim();
-		text = text
-			.replace(/^(?:<\/?summary>\s*)+/i, "")
-			.replace(/(?:\s*<\/?summary>)+$/i, "")
-			.trim();
+		const hadLeadingTag = /^<summary>\s*/i.test(text);
+		text = text.replace(/^(?:<\/?summary>\s*)+/i, "").trim();
+		text = text.replace(/(?:\s*<\/?summary>)+$/i, "").trim();
+		if (hadLeadingTag) {
+			// If max_tokens truncated a trailing closing tag (e.g. `</` or `</sum`), trim that fragment too.
+			text = text.replace(/\s*<\/(?:s(?:u(?:m(?:m(?:a(?:r(?:y)?)?)?)?)?)?)?$/i, "").trim();
+		}
 		if (
 			text.length >= 2 &&
 			((text.startsWith('"') && text.endsWith('"')) ||

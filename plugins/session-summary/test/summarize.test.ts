@@ -189,6 +189,11 @@ test("sanitizeSummary collapses newlines, strips quotes/control chars, and never
 	);
 	assert.equal(sanitizeSummary('"<SUMMARY><summary>Nested tags</summary></SUMMARY>"'), "Nested tags");
 	assert.equal(sanitizeSummary("<summary>Truncated tag output"), "Truncated tag output");
+	assert.equal(sanitizeSummary("<summary>Truncated closing</summ"), "Truncated closing");
+	assert.equal(
+		sanitizeSummary("Fix <summary>Details</summary> rendering in Markdown"),
+		"Fix <summary>Details</summary> rendering in Markdown",
+	);
 	// 99 'a' chars + a 2-code-unit emoji (total length 101) must clamp to 99, not split the surrogate pair.
 	const emoji = "🚀";
 	const withEmoji = `${"a".repeat(99)}${emoji}`;
