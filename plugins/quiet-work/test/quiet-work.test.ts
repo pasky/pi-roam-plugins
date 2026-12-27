@@ -74,4 +74,6 @@ test("quiet-work.css drops open Thought bar, flattens CodeSnippet inside inline-
 	assert.match(css, /\[data-pasky-edge-tick="final"\]/);
 	assert.match(css, /\[data-pasky-edge-tick="note"\]/);
 	assert.match(css, /\[data-pasky-edge-tick="user"\]/);
+	// CSS Selectors Level 4 forbids nested :has() — guard against regressing the fused step-header selector.
+	assert.doesNotMatch(css, /:has\([^)]*:has\(/);
 });

@@ -159,19 +159,22 @@
 	border-block-start: 1px solid color-mix(in oklch, var(--semantic-color-border-secondary) 40%, transparent);
 }
 
-/* Fuse a step header row onto its immediately following inline card (skipping widened nowrap rows). */
+/* Fuse a step header row onto its immediately following inline card (skipping widened nowrap rows).
+ * Note: CSS forbids nested `:has()`, so keep sibling checks flat and put `:has()` inside `:not()`. */
 :root[data-pasky-quiet-work="on"]
 	[data-row-key]:has([data-transcript-step-row]):has(
-		+ [data-row-key]:has([data-transcript-results] [data-inline-call]):not(:has([data-inline-wide]))
-	) {
+		+ [data-row-key] [data-transcript-results] [data-inline-call]
+	):not(:has(+ [data-row-key] [data-inline-wide])) {
 	padding-block-end: 0;
 }
 
 :root[data-pasky-quiet-work="on"]
 	[data-row-key]:has([data-transcript-step-row]):has(
-		+ [data-row-key]:has([data-transcript-results] [data-inline-call]):not(:has([data-inline-wide]))
-	)
+		+ [data-row-key] [data-transcript-results] [data-inline-call]
+	):not(:has(+ [data-row-key] [data-inline-wide]))
 	[data-transcript-step-row] {
+	box-sizing: border-box;
+	inline-size: 100%;
 	block-size: 32px;
 	padding-inline: 11px;
 	background: var(--pasky-quiet-card-head);
@@ -185,8 +188,8 @@
 
 :root[data-pasky-quiet-work="on"]
 	[data-row-key]:has([data-transcript-step-row]):has(
-		+ [data-row-key]:has([data-transcript-results] [data-inline-call]):not(:has([data-inline-wide]))
-	)
+		+ [data-row-key] [data-transcript-results] [data-inline-call]
+	):not(:has(+ [data-row-key] [data-inline-wide]))
 	[data-transcript-step-row]::before {
 	inset: 0;
 	border-radius: inherit;
