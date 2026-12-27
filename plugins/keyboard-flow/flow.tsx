@@ -8,6 +8,7 @@ import { type SideCommandsProps, useOpenConversation, useSessionSide } from "@ea
 import { useCallback, useEffect, useRef } from "react";
 import { FocusPrompt, NextResponse, PreviousResponse, ToggleTerminal } from "./commands.ts";
 import {
+	ARROW_SCROLL_STEP,
 	distanceFromBottom,
 	distanceFromTop,
 	findAnswerElements,
@@ -17,6 +18,8 @@ import {
 	findTranscriptPaneBody,
 	findTranscriptScroller,
 	isAutocompleteOpen,
+	isCaretAtEnd,
+	isCaretAtStart,
 	isFocusInTerminalsPane,
 	isInteractiveTarget,
 	pageScrollDelta,
@@ -39,6 +42,12 @@ const RESPONSE_STEER_FRAMES = 24;
 
 /** Tolerance (px) for considering a steered response row settled at RESPONSE_TOP_MARGIN. */
 const RESPONSE_STEER_TOLERANCE = 2;
+
+/** Maximum time to wait while nudging PlainList to draw/load an earlier response above KEEP_ROWS. */
+const RESPONSE_SEEK_TIMEOUT_MS = 3500;
+
+/** Consecutive idle frames at top of scroller (with no more-edge) before concluding there is no earlier response. */
+const RESPONSE_SEEK_IDLE_FRAMES = 6;
 
 /** Whether the current device is a touch/coarse-pointer screen where auto-focusing raises an on-screen keyboard. */
 function isCoarsePointer(): boolean {
@@ -228,6 +237,110 @@ export function KeyboardFlowController({ session, conversation }: SideCommandsPr
 		[cancelSteer],
 	);
 
+	const seekPreviousResponse = useCallback(
+		(scroller: HTMLElement, pane: ParentNode, anchorRow: HTMLElement | undefined) => {
+			cancelSteer();
+			let stopped = false;
+			let idleFrames = 0;
+			let lastHeight = scroller.scrollHeight;
+			let lastRowCount = scroller.querySelectorAll("[data-row-key]").length;
+			let raf: number | null = null;
+			let timer: ReturnType<typeof setTimeout> | null = null;
+			let observer: MutationObserver | null = null;
+
+			const stop = () => {
+				if (stopped) return;
+				stopped = true;
+				observer?.disconnect();
+				observer = null;
+				if (raf !== null) {
+					cancelAnimationFrame(raf);
+					raf = null;
+				}
+				if (timer !== null) {
+					clearTimeout(timer);
+					timer = null;
+				}
+				scroller.removeEventListener("wheel", stop);
+				scroller.removeEventListener("pointerdown", stop);
+				scroller.removeEventListener("touchstart", stop);
+				if (cancelSteerRef.current === stop) cancelSteerRef.current = null;
+			};
+
+			cancelSteerRef.current = stop;
+			scroller.addEventListener("wheel", stop, { passive: true, once: true });
+			scroller.addEventListener("pointerdown", stop, { passive: true, once: true });
+			scroller.addEventListener("touchstart", stop, { passive: true, once: true });
+
+			const findNewEarlierAnswer = (): HTMLElement | undefined => {
+				const answers = findAnswerElements(scroller);
+				if (anchorRow?.isConnected) {
+					const anchorIndex = answers.indexOf(anchorRow);
+					if (anchorIndex > 0) return answers[anchorIndex - 1];
+					return undefined;
+				}
+				return answers.at(-1);
+			};
+
+			const step = () => {
+				if (stopped) return;
+				const found = findNewEarlierAnswer();
+				if (found !== undefined) {
+					stop();
+					steerToRow(scroller, pane, found, "PageUp");
+					return;
+				}
+				const top = distanceFromTop(scroller);
+				const currentHeight = scroller.scrollHeight;
+				const currentRowCount = scroller.querySelectorAll("[data-row-key]").length;
+				const grew = currentHeight !== lastHeight || currentRowCount !== lastRowCount;
+				lastHeight = currentHeight;
+				lastRowCount = currentRowCount;
+
+				if (top > 2) {
+					// Nudge to top=2px (strictly >= 1 so PlainList keeps scroll anchoring and < EARLIER_WITHIN * view
+					// so PlainList immediately draws STEP_ROWS above / requests an earlier page).
+					idleFrames = 0;
+					scrollTranscriptAsReader(scroller, pane, -(top - 2), "PageUp");
+				} else if (grew) {
+					idleFrames = 0;
+				} else {
+					const hasMoreEdge = scroller.querySelector('[data-transcript-edge="more"]') !== null;
+					if (!hasMoreEdge) {
+						idleFrames += 1;
+						if (idleFrames >= RESPONSE_SEEK_IDLE_FRAMES) {
+							stop();
+							// No earlier response exists in the whole conversation: stay parked cleanly on the oldest one.
+							if (anchorRow?.isConnected) {
+								steerToRow(scroller, pane, anchorRow, "PageDown");
+							}
+							return;
+						}
+					}
+				}
+				raf = requestAnimationFrame(step);
+			};
+
+			observer = new MutationObserver(() => {
+				if (stopped) return;
+				const found = findNewEarlierAnswer();
+				if (found !== undefined) {
+					stop();
+					steerToRow(scroller, pane, found, "PageUp");
+				}
+			});
+			observer.observe(scroller, { childList: true, subtree: true });
+			timer = setTimeout(() => {
+				stop();
+				if (anchorRow?.isConnected) {
+					steerToRow(scroller, pane, anchorRow, "PageDown");
+				}
+			}, RESPONSE_SEEK_TIMEOUT_MS);
+			step();
+		},
+		[cancelSteer, steerToRow],
+	);
+
 	const jumpResponse = useCallback(
 		(direction: "prev" | "next") => {
 			const frame = findSessionFrame(session, document);
@@ -255,12 +368,14 @@ export function KeyboardFlowController({ session, conversation }: SideCommandsPr
 						steerToRow(scroller, pane, nextRow, direction === "prev" ? "PageUp" : "PageDown");
 						return;
 					}
-					if (direction === "next") {
-						cancelSteer();
-						const remaining = distanceFromBottom(scroller);
-						scrollTranscriptAsReader(scroller, pane, remaining + scroller.clientHeight, "PageDown");
+					if (direction === "prev") {
+						seekPreviousResponse(scroller, pane, activeTarget);
 						return;
 					}
+					cancelSteer();
+					const remaining = distanceFromBottom(scroller);
+					scrollTranscriptAsReader(scroller, pane, remaining + scroller.clientHeight, "PageDown");
+					return;
 				}
 			}
 
@@ -271,11 +386,13 @@ export function KeyboardFlowController({ session, conversation }: SideCommandsPr
 			const remaining = distanceFromBottom(scroller);
 			const jump = pickResponseJump(offsets, remaining, direction);
 			if (jump.kind === "none") {
-				cancelSteer();
-				// If we're at the oldest drawn response but there's still room above, scroll up a page so
-				// PlainList draws/fetches earlier rows above its KEEP_ROWS window.
-				if (direction === "prev" && distanceFromTop(scroller) > 1) {
-					scrollTranscriptAsReader(scroller, pane, pageScrollDelta("up", scroller.clientHeight), "PageUp");
+				if (
+					direction === "prev" &&
+					(distanceFromTop(scroller) > 2 || scroller.querySelector('[data-transcript-edge="more"]') !== null)
+				) {
+					seekPreviousResponse(scroller, pane, answers[0]);
+				} else {
+					cancelSteer();
 				}
 				return;
 			}
@@ -288,7 +405,7 @@ export function KeyboardFlowController({ session, conversation }: SideCommandsPr
 			if (targetRow === undefined) return;
 			steerToRow(scroller, pane, targetRow, direction === "prev" ? "PageUp" : "PageDown");
 		},
-		[cancelSteer, session, steerToRow],
+		[cancelSteer, seekPreviousResponse, session, steerToRow],
 	);
 
 	const jumpPreviousResponse = useCallback(() => jumpResponse("prev"), [jumpResponse]);
@@ -350,16 +467,26 @@ export function KeyboardFlowController({ session, conversation }: SideCommandsPr
 		};
 	}, [focusChatPrompt, narrow, session]);
 
-	// 2. Scroll the transcript backlog on PageUp/PageDown while typing in the chat prompt.
+	// 2. Scroll the transcript backlog on PageUp/PageDown (and ArrowUp at start / ArrowDown at end) from the chat prompt.
 	useEffect(() => {
 		const onKeyDown = (event: KeyboardEvent) => {
 			if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-			if (event.key !== "PageUp" && event.key !== "PageDown") return;
+			const isPage = event.key === "PageUp" || event.key === "PageDown";
+			const isArrow = event.key === "ArrowUp" || event.key === "ArrowDown";
+			if (!isPage && !isArrow) return;
 			if (!(event.target instanceof Element)) return;
 			const frame = findSessionFrame(session, document);
 			if (frame === null || !frame.contains(event.target)) return;
 			if (event.target.closest("[data-composer-field]") === null) return;
 			if (isAutocompleteOpen(event.target, document)) return;
+
+			if (isArrow) {
+				const prompt = event.target.closest<HTMLElement>("[data-message]");
+				if (prompt === null) return;
+				const selection = window.getSelection();
+				if (event.key === "ArrowUp" && !isCaretAtStart(prompt, selection)) return;
+				if (event.key === "ArrowDown" && !isCaretAtEnd(prompt, selection)) return;
+			}
 
 			const pane =
 				event.target.closest<HTMLElement>("[data-pane-body], [data-coding-view], [data-transcript-session]") ??
@@ -369,13 +496,13 @@ export function KeyboardFlowController({ session, conversation }: SideCommandsPr
 			if (scroller === null) return;
 			cancelSteer();
 			event.preventDefault();
-			const direction = event.key === "PageUp" ? "up" : "down";
-			scrollTranscriptAsReader(
-				scroller,
-				pane,
-				pageScrollDelta(direction, scroller.clientHeight),
-				event.key === "PageUp" ? "PageUp" : "PageDown",
-			);
+			const up = event.key === "PageUp" || event.key === "ArrowUp";
+			const delta = isPage
+				? pageScrollDelta(up ? "up" : "down", scroller.clientHeight)
+				: up
+					? -ARROW_SCROLL_STEP
+					: ARROW_SCROLL_STEP;
+			scrollTranscriptAsReader(scroller, pane, delta, up ? "PageUp" : "PageDown");
 		};
 
 		document.addEventListener("keydown", onKeyDown, { capture: true });

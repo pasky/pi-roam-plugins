@@ -94,6 +94,37 @@ export function pageScrollDelta(direction: "up" | "down", clientHeight: number):
 	return direction === "up" ? -step : step;
 }
 
+/** Scroll delta in pixels for ArrowUp at start / ArrowDown at end of the chat prompt. */
+export const ARROW_SCROLL_STEP = 64;
+
+/** Whether the collapsed caret inside `prompt` is at the very beginning of the chatbox. */
+export function isCaretAtStart(prompt: HTMLElement, selection: Selection | null): boolean {
+	if (selection === null || !selection.isCollapsed || selection.rangeCount === 0) return false;
+	const range = selection.getRangeAt(0);
+	if (!prompt.contains(range.startContainer)) return false;
+	const before = prompt.ownerDocument.createRange();
+	before.setStart(prompt, 0);
+	before.setEnd(range.startContainer, range.startOffset);
+	if (before.toString().length > 0) return false;
+	const fragment = before.cloneContents();
+	return fragment.querySelector('img, br, [contenteditable="false"], [data-mention]') === null;
+}
+
+/** Whether the collapsed caret inside `prompt` is at the very end of the chatbox. */
+export function isCaretAtEnd(prompt: HTMLElement, selection: Selection | null): boolean {
+	if (selection === null || !selection.isCollapsed || selection.rangeCount === 0) return false;
+	const range = selection.getRangeAt(0);
+	if (!prompt.contains(range.endContainer)) return false;
+	const after = prompt.ownerDocument.createRange();
+	after.setStart(range.endContainer, range.endOffset);
+	after.setEnd(prompt, prompt.childNodes.length);
+	if (after.toString().length > 0) return false;
+	const fragment = after.cloneContents();
+	if (fragment.querySelector('img, [contenteditable="false"], [data-mention]') !== null) return false;
+	// ContentEditable editors often keep a single trailing sentinel <br>; more than one means trailing blank lines.
+	return fragment.querySelectorAll("br").length <= 1;
+}
+
 /** Breathing room kept above a jumped-to response's top edge inside the transcript scroller. */
 export const RESPONSE_TOP_MARGIN = 16;
 
