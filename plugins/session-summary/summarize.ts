@@ -325,7 +325,7 @@ export function buildSummaryPrompt(input: {
 	}
 	return [
 		"Here is the previous one-line summary of this coding session:",
-		`<summary>${input.lastSummary}</summary>`,
+		`<summary>${sanitizeSummary(input.lastSummary)}</summary>`,
 		"",
 		"Here is the conversation since that summary was generated:",
 		"<conversation>",
@@ -334,6 +334,7 @@ export function buildSummaryPrompt(input: {
 		"",
 		"Update the summary ONLY if the conversation means a major update - default should be to repeat it verbatim.",
 		"If nothing material changed, return the previous summary exactly.",
+		"Output only the plain summary line with no <summary> tags, quotes, or preamble.",
 		"Summarize this coding session (not just progress from last time!) in a SINGLE SHOT line (max ~80 chars).",
 		"Highlight: headline of the current problem the user is working on - in the whole session, not just the <conversation> increment (taking into account current progress, and immediate next step if outlined).",
 		"Be maximally specific and concrete.",
@@ -342,18 +343,29 @@ export function buildSummaryPrompt(input: {
 
 /**
  * Cleans an LLM summary into a safe, single-line Pi Roam session name: replaces control chars and newlines with
- * spaces, strips accidental surrounding quotes/backticks, and caps length without splitting a UTF-16 surrogate pair.
+ * spaces, strips echoed `<summary>` tags and accidental surrounding quotes/backticks, and caps length without
+ * splitting a UTF-16 surrogate pair.
  */
 export function sanitizeSummary(raw: string, maxChars: number = SUMMARY_NAME_MAX): string {
 	let text = raw.replace(/[\s\p{Cc}]+/gu, " ").trim();
-	// Strip a single matching pair of outer quotes or backticks if the model wrapped the whole line.
-	if (
-		text.length >= 2 &&
-		((text.startsWith('"') && text.endsWith('"')) ||
-			(text.startsWith("'") && text.endsWith("'")) ||
-			(text.startsWith("`") && text.endsWith("`")))
-	) {
-		text = text.slice(1, -1).trim();
+	// Unwrap echoed <summary>…</summary> tags (including nested, truncated, or quoted wrappers).
+	for (;;) {
+		const prev = text;
+		const tagged = text.match(/<summary>([\s\S]*?)<\/summary>/i);
+		if (tagged?.[1] !== undefined) text = tagged[1].trim();
+		text = text
+			.replace(/^(?:<\/?summary>\s*)+/i, "")
+			.replace(/(?:\s*<\/?summary>)+$/i, "")
+			.trim();
+		if (
+			text.length >= 2 &&
+			((text.startsWith('"') && text.endsWith('"')) ||
+				(text.startsWith("'") && text.endsWith("'")) ||
+				(text.startsWith("`") && text.endsWith("`")))
+		) {
+			text = text.slice(1, -1).trim();
+		}
+		if (text === prev) break;
 	}
 	return clampName(text, maxChars);
 }

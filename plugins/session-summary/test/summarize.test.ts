@@ -183,6 +183,12 @@ test("buildSummaryPrompt switches between full re-summarize and incremental upda
 test("sanitizeSummary collapses newlines, strips quotes/control chars, and never splits surrogate pairs", () => {
 	assert.equal(sanitizeSummary('  "Port pi-session-summary\nto Pi Roam"\x00  '), "Port pi-session-summary to Pi Roam");
 	assert.equal(sanitizeSummary("`Refactor auth middleware`"), "Refactor auth middleware");
+	assert.equal(
+		sanitizeSummary("<summary>Testing Erica tactics & RAVE fixes in Pachi</summary>"),
+		"Testing Erica tactics & RAVE fixes in Pachi",
+	);
+	assert.equal(sanitizeSummary('"<SUMMARY><summary>Nested tags</summary></SUMMARY>"'), "Nested tags");
+	assert.equal(sanitizeSummary("<summary>Truncated tag output"), "Truncated tag output");
 	// 99 'a' chars + a 2-code-unit emoji (total length 101) must clamp to 99, not split the surrogate pair.
 	const emoji = "🚀";
 	const withEmoji = `${"a".repeat(99)}${emoji}`;
