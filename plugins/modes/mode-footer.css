@@ -69,22 +69,25 @@
 	--pasky-swatch-color: #94a3b8;
 }
 
-/* --- Footer mode pill trigger --- */
+/* --- Footer mode pill trigger (matches Elanor compact ghost Dropdown.Trigger pixel-for-pixel) --- */
 .pasky-mode-anchor {
 	display: inline-flex;
-	align-items: center;
+	align-items: baseline;
 	min-inline-size: 0;
 }
 
 .pasky-mode-trigger {
+	position: relative;
 	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-	padding-block: 3px;
-	padding-inline: 7px;
-	border: 0;
+	align-items: baseline;
+	padding-block: 0;
+	padding-inline: calc(
+		var(--semantic-dimension-space-control-padding-inline-small) -
+		var(--semantic-dimension-border-width-default)
+	);
+	border: var(--semantic-dimension-border-width-default) solid transparent;
 	border-radius: var(--semantic-dimension-radius-small);
-	background: transparent;
+	background: var(--semantic-color-background-fill-ghost-neutral);
 	color: var(--semantic-color-text-primary);
 	font: var(--semantic-typography-ui-secondary);
 	letter-spacing: var(--semantic-typography-ui-secondary-letter-spacing);
@@ -93,11 +96,19 @@
 	transition: background-color var(--semantic-transition-feedback);
 }
 
+.pasky-mode-trigger::after {
+	content: "";
+	position: absolute;
+	inset-block: calc(var(--semantic-dimension-space-control-padding-block-small) * -1);
+	inset-inline: 0;
+}
+
 .pasky-mode-trigger:hover {
 	background: var(--semantic-color-background-fill-ghost-neutral-hover);
 }
 
-.pasky-mode-trigger:active {
+.pasky-mode-trigger:active,
+.pasky-mode-trigger[data-popup-open] {
 	background: var(--semantic-color-background-fill-ghost-neutral-active);
 }
 
@@ -108,6 +119,28 @@
 
 .pasky-mode-trigger[data-custom="true"] {
 	color: var(--semantic-color-text-secondary);
+}
+
+.pasky-mode-trigger-label {
+	display: inline-flex;
+	align-items: baseline;
+	gap: 6px;
+}
+
+.pasky-mode-trigger-dot {
+	inline-size: 7px;
+	block-size: 7px;
+	border-radius: 999px;
+	flex: none;
+	align-self: center;
+	background: var(--pasky-swatch-color, var(--semantic-color-text-secondary));
+	opacity: 0.9;
+}
+
+.pasky-mode-trigger-dot[data-empty="true"] {
+	background: transparent;
+	box-shadow: inset 0 0 0 1.25px var(--semantic-color-text-secondary);
+	opacity: 0.65;
 }
 
 .pasky-mode-dot {

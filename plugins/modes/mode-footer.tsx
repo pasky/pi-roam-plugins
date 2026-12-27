@@ -185,12 +185,14 @@ export function ModeFooterPart({ where, focus }: ComposerButtonProps) {
 					data-pasky-mode-trigger=""
 					type="button"
 				>
-					<span
-						className="pasky-mode-dot"
-						data-empty={active?.color === undefined ? "true" : "false"}
-						data-pasky-swatch={active?.color}
-					/>
-					<span>{label}</span>
+					<span className="pasky-mode-trigger-label">
+						<span
+							className="pasky-mode-trigger-dot"
+							data-empty={active?.color === undefined ? "true" : "false"}
+							data-pasky-swatch={active?.color}
+						/>
+						<span>{label}</span>
+					</span>
 				</Popover.Trigger>
 				<Popover.Portal>
 					<Popover.Positioner align="start" side="top">
