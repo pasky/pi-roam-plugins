@@ -28,11 +28,15 @@
 	align-items: stretch;
 }
 
-/* Uncap streaming thinking viewport (Elanor's Ticker.Detail defaults to max-block-size: 5lh in @layer elanor.components). */
+/* Uncap streaming thinking viewport (Elanor's Ticker.Detail defaults to max-block-size: 5lh and
+ * overscroll-behavior: contain in @layer elanor.components, and Base UI's ScrollArea.Viewport sets
+ * inline `style="overflow: scroll"`, which otherwise traps wheel scrolling across the whole thought). */
 [data-transcript-thought] > div:first-child {
 	max-block-size: none;
 	mask-image: none;
-	overflow: visible;
+	/* biome-ignore lint/complexity/noImportantStyles: overrides Base UI ScrollArea.Viewport inline overflow: scroll */
+	overflow: visible !important;
+	overscroll-behavior: auto;
 }
 
 .card {
