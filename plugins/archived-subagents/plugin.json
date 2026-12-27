@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "pasky.archived-subagents",
+	"version": "0.1.0",
+	"title": "Archived subagents",
+	"description": "Shows a quiet footer icon beside session cost when all subagents are archived, and includes archived subagents in Cmd+K Open subagent…",
+	"requires": ["pi.commands", "pi.sessions", "pi.subagents", "pi.transcript"]
+}
