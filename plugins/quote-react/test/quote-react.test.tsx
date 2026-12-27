@@ -183,10 +183,13 @@ it("opens on the right of the column, appends formatted quote+reaction on Enter,
 	input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true, cancelable: true }));
 	assert.equal(latest, "");
 
-	// Plain Enter appends to composer and closes popup.
+	// Plain Enter appends to composer, closes popup, and returns focus to the chat input so Enter can submit immediately.
+	const prompt = document.querySelector<HTMLElement>("[data-composer-field] [data-message]");
+	assert.ok(prompt !== null);
 	input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
 	await waitFor(() => {
 		assert.equal(document.querySelector("[data-pasky-quote-react-popup]"), null);
+		assert.equal(document.activeElement, prompt);
 		assert.equal(
 			latest,
 			"> We should cache the provider quota response for five minutes in SQLite.\nLooks good, keep WAL enabled.",

@@ -442,20 +442,19 @@ function QuoteReactController() {
 			actions.insert(`${plan.prefix}${block}`, { at: "end" });
 		}
 
-		// Scroll the paired composer field to the bottom so the appended reaction is visible immediately.
+		// Scroll the paired composer field to the bottom so the appended reaction is visible immediately,
+		// and return focus to the end of the chat input so the user can submit or keep typing right away.
 		const pane = findPairedPane(anchorRef.current);
-		const scroller = getScroller();
+		window.getSelection()?.removeAllRanges();
+		close();
+		actions.focus({ at: "end" });
 		requestAnimationFrame(() => {
 			const prompt = pane?.querySelector<HTMLElement>("[data-composer-field] [data-message]");
 			if (prompt !== null && prompt !== undefined) {
 				prompt.scrollTop = prompt.scrollHeight;
 			}
 		});
-
-		window.getSelection()?.removeAllRanges();
-		close();
-		scroller?.focus({ preventScroll: true });
-	}, [actions, close, getScroller]);
+	}, [actions, close]);
 
 	const onTextareaKeyDown = useCallback(
 		(event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
@@ -464,9 +463,8 @@ function QuoteReactController() {
 			if (event.key === "Escape") {
 				event.preventDefault();
 				event.stopPropagation();
-				const scroller = getScroller();
 				close();
-				scroller?.focus({ preventScroll: true });
+				actions.focus({ at: "caret" });
 				return;
 			}
 			if (event.key === "Enter" && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
@@ -475,7 +473,7 @@ function QuoteReactController() {
 				submit();
 			}
 		},
-		[close, getScroller, submit],
+		[actions, close, submit],
 	);
 
 	const canSubmit = reaction.trim().length > 0;
