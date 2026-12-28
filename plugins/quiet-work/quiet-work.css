@@ -268,9 +268,12 @@
    4. Scrollbar edge ticks overlay (overlaid on existing scrollbar; zero extra track)
    ========================================================================== */
 
+/* Clipped sideways: a tick's hit area is wider than an overlay scrollbar's rail, and what sticks out of the chat tab
+ * gives it a horizontal scrollbar (the tab is `overflow: auto`). */
 [data-pasky-edge-tick-rail] {
 	position: absolute;
 	inset-inline-end: 0;
+	overflow-x: clip;
 	z-index: 2;
 	pointer-events: none;
 	background: transparent;
