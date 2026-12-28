@@ -9,6 +9,9 @@ export type ToggleMode = "off" | "on";
 /** How markdown headings render inside transcript prose. */
 export type HeadingStyle = "muted-hash-rule" | "muted-hash" | "clean";
 
+/** Maximum width preset for the centered transcript column. */
+export type ColumnWidth = "default" | "wikipedia" | "wide";
+
 /** Whether transcript prose renders in Niphra Mono with dark-mode optical tuning. */
 export const MonoProseEnabled = monoProsePlugin.preference<ToggleMode>("enabled", {
 	version: 1,
@@ -49,4 +52,11 @@ export const MonoWideBlocks = monoProsePlugin.preference<ToggleMode>("wide-block
 	version: 1,
 	schema: oneOf("off", "on"),
 	default: "on",
+});
+
+/** Maximum width of the centered transcript column (prose and composer). */
+export const MonoColumnWidth = monoProsePlugin.preference<ColumnWidth>("column-width", {
+	version: 1,
+	schema: oneOf("default", "wikipedia", "wide"),
+	default: "wikipedia",
 });

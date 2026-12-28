@@ -7,8 +7,10 @@ import {
 	usePreference,
 } from "@earendil-works/pi-roam/v1/web/preferences";
 import {
+	type ColumnWidth,
 	type HeadingStyle,
 	MonoAntialiased,
+	MonoColumnWidth,
 	MonoDarkCanvas,
 	MonoHeadingStyle,
 	MonoPhosphorGlow,
@@ -20,6 +22,7 @@ import { messages } from "./messages.ts";
 
 const TOGGLE_VALUES: readonly ToggleMode[] = ["on", "off"];
 const HEADING_VALUES: readonly HeadingStyle[] = ["muted-hash-rule", "muted-hash", "clean"];
+const COLUMN_VALUES: readonly ColumnWidth[] = ["wikipedia", "wide", "default"];
 
 export function MonoProseEnabledPicker(named: PreferenceControlProps) {
 	const [value, set] = usePreference(MonoProseEnabled);
@@ -104,6 +107,25 @@ export function MonoWideBlocksPicker(named: PreferenceControlProps) {
 			data={{ "data-preference-choice": MonoWideBlocks.name }}
 			onPick={set}
 			options={TOGGLE_VALUES.map((mode) => ({ value: mode, label: t(mode) }))}
+			value={value}
+			{...named}
+		/>
+	);
+}
+
+export function MonoColumnWidthPicker(named: PreferenceControlProps) {
+	const [value, set] = usePreference(MonoColumnWidth);
+	const { t } = useMessages(messages);
+	const labels: Record<ColumnWidth, string> = {
+		default: t("columnDefault"),
+		wikipedia: t("columnWikipedia"),
+		wide: t("columnWide"),
+	};
+	return (
+		<PreferenceChoice
+			data={{ "data-preference-choice": MonoColumnWidth.name }}
+			onPick={set}
+			options={COLUMN_VALUES.map((width) => ({ value: width, label: labels[width] }))}
 			value={value}
 			{...named}
 		/>

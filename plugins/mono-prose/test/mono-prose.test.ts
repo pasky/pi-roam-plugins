@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
 	MonoAntialiased,
+	MonoColumnWidth,
 	MonoDarkCanvas,
 	MonoHeadingStyle,
 	MonoPhosphorGlow,
@@ -29,11 +30,18 @@ test("mono prose preferences default to the chosen dark-mode recipe", () => {
 
 	assert.equal(MonoWideBlocks.name, "pasky.mono-prose.wide-blocks");
 	assert.equal(MonoWideBlocks.default, "on");
+
+	assert.equal(MonoColumnWidth.name, "pasky.mono-prose.column-width");
+	assert.equal(MonoColumnWidth.default, "wikipedia");
 });
 
-test("mono-prose.css covers light mode, explicit/system dark mode, wide blocks, and avoids UI islands", () => {
+test("mono-prose.css covers light mode, explicit/system dark mode, wide blocks, column width, and avoids UI islands", () => {
 	const css = readFileSync(new URL("../mono-prose.css", import.meta.url), "utf8");
 	assert.match(css, /--semantic-color-background-canvas:\s*oklch\(98\.6% 0\.005 85\);/);
+	assert.match(css, /:root\[data-pasky-mono-column="wikipedia"\]/);
+	assert.match(css, /--semantic-dimension-size-max-width-content-medium:\s*60rem;/);
+	assert.match(css, /:root\[data-pasky-mono-column="wide"\]/);
+	assert.match(css, /--semantic-dimension-size-max-width-content-medium:\s*70rem;/);
 	assert.match(css, /--pasky-mono-bold-color:\s*oklch\(31% 0\.06 158\.68\);/);
 	assert.match(css, /:root\[data-color-scheme="dark"\]\[data-pasky-mono-aa="on"\]/);
 	assert.match(css, /-webkit-font-smoothing: antialiased;/);

@@ -4,6 +4,7 @@ import { defineFacet } from "@earendil-works/pi-roam/v1";
 import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
 import {
 	MonoAntialiased,
+	MonoColumnWidth,
 	MonoDarkCanvas,
 	MonoHeadingStyle,
 	MonoPhosphorGlow,
@@ -19,5 +20,6 @@ export default defineFacet((_host, self) => {
 		MonoDarkCanvas,
 		MonoAntialiased,
 		MonoWideBlocks,
+		MonoColumnWidth,
 	]);
 });

@@ -14,6 +14,20 @@
 	--semantic-color-background-canvas: oklch(98.6% 0.005 85);
 }
 
+/*
+ * Transcript column width override (`data-pasky-mono-column`), scoped to the conversation area and start screen so
+ * Settings and People modals keep Pi Roam's default `48rem` (768px) measure.
+ */
+:root[data-pasky-mono-column="wikipedia"]
+	:is([data-coding-area], [data-coding-start], [data-transcript-scroller], :has(> [data-main-foot])) {
+	--semantic-dimension-size-max-width-content-medium: 60rem;
+}
+
+:root[data-pasky-mono-column="wide"]
+	:is([data-coding-area], [data-coding-start], [data-transcript-scroller], :has(> [data-main-foot])) {
+	--semantic-dimension-size-max-width-content-medium: 70rem;
+}
+
 /* Base typography (light-mode optical tuning; dark mode overrides weights and colors below). */
 :root[data-pasky-mono-prose="on"] [data-transcript-markdown] {
 	--semantic-typography-prose-primary-font-family: var(--semantic-font-family-code);

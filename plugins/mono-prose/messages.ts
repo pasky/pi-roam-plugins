@@ -23,6 +23,11 @@ const en = {
 	wideTitle: "Wide tables & code blocks",
 	wideHint:
 		"Let wide markdown tables and fenced code blocks in answers expand symmetrically past the text column up to the full pane width minus padding, even when Mono prose is off.",
+	columnTitle: "Transcript column width",
+	columnHint: "Maximum width of the centered conversation column (prose and composer), even when Mono prose is off.",
+	columnDefault: "Default (768px)",
+	columnWikipedia: "Wikipedia (960px)",
+	columnWide: "Wide (1120px)",
 	on: "On",
 	off: "Off",
 	toggleCommand: "Toggle mono prose",

@@ -6,6 +6,7 @@ import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { useEffect, useLayoutEffect } from "react";
 import {
 	MonoAntialiased,
+	MonoColumnWidth,
 	MonoDarkCanvas,
 	MonoHeadingStyle,
 	MonoPhosphorGlow,
@@ -31,6 +32,7 @@ export function MonoProseHold() {
 	const [canvas] = usePreference(MonoDarkCanvas);
 	const [aa] = usePreference(MonoAntialiased);
 	const [wide] = usePreference(MonoWideBlocks);
+	const [column] = usePreference(MonoColumnWidth);
 	const action = useAction();
 
 	useLayoutEffect(() => {
@@ -41,6 +43,7 @@ export function MonoProseHold() {
 		root.dataset.paskyMonoCanvas = canvas;
 		root.dataset.paskyMonoAa = aa;
 		root.dataset.paskyMonoWide = wide;
+		root.dataset.paskyMonoColumn = column;
 		return () => {
 			delete root.dataset.paskyMonoProse;
 			delete root.dataset.paskyMonoHeadings;
@@ -48,8 +51,9 @@ export function MonoProseHold() {
 			delete root.dataset.paskyMonoCanvas;
 			delete root.dataset.paskyMonoAa;
 			delete root.dataset.paskyMonoWide;
+			delete root.dataset.paskyMonoColumn;
 		};
-	}, [enabled, headings, glow, canvas, aa, wide]);
+	}, [enabled, headings, glow, canvas, aa, wide, column]);
 
 	useEffect(() => {
 		if (wide !== "on") return undefined;
