@@ -1118,6 +1118,7 @@ export default defineFacet((host, self) => {
 			const restore = (rec: SideAgentRecord, root: Ctx<PiRoamPrincipal>): Promise<SideAgentRecord> =>
 				withRepoLock(`${rec.machine}:${rec.repoRoot}`, async () => {
 					const machineHost = await reachHostOrThrow(connections.value, rec.workspace, rec.machine, root);
+					const records = await readAllRecords(root);
 					const restored = await restoreWorktree(
 						machineHost.env,
 						{
@@ -1130,7 +1131,8 @@ export default defineFacet((host, self) => {
 							depth: rec.depth,
 							parentRepo: rec.parentRepo,
 							parentBranch: rec.parentBranch,
-							protectedWorktreePaths: pathsInUse(await readAllRecords(root)),
+							protectedWorktreePaths: pathsInUse(records),
+							occupiedWorktreePaths: new Set(records.filter((r) => !r.archived).map((r) => r.worktreePath)),
 						},
 						root,
 					);
@@ -1368,10 +1370,10 @@ export default defineFacet((host, self) => {
 				try {
 					await runtime.value.host.root(async (root) => {
 						const store = await root.get(SideAgentStore, {});
+						// A start script under way still writes in the worktree.
+						await startScripts.get(rec.session)?.catch(() => {});
 						await store.change({ session: rec.session, archived: true }, root);
 						try {
-							// A start script under way still writes there.
-							await startScripts.get(rec.session)?.catch(() => {});
 							const machineHost = await reachHostOrThrow(connections.value, rec.workspace, rec.machine, root);
 							await releaseWorktreeLock(machineHost.env, rec.worktreePath, rec.session, root);
 						} catch (error) {

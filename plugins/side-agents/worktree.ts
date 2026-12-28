@@ -690,6 +690,8 @@ export async function restoreWorktree(
 		readonly parentRepo: string;
 		readonly parentBranch: string;
 		readonly protectedWorktreePaths: ReadonlySet<string>;
+		/** The worktrees active agents work in: of the protected ones, those not even this agent's branch opens. */
+		readonly occupiedWorktreePaths: ReadonlySet<string>;
 	},
 	context: Context,
 ): Promise<RestoredWorktree> {
@@ -722,12 +724,15 @@ export async function restoreWorktree(
 				throw new Error(`Branch ${params.branch} is checked out in ${wt.path}, which is no side-agent worktree.`);
 			}
 			const existingLock = await readActiveLock(env, wt.path, context);
-			if (existingLock === null || existingLock.session === params.session) {
+			if (
+				(existingLock === null || existingLock.session === params.session) &&
+				!params.occupiedWorktreePaths.has(wt.path)
+			) {
 				await replicateSideAgentFiles(env, repo.mainRepoRoot, wt.path, context);
 				await writeActiveLock(env, wt.path, lockPayload, context);
 				return { worktreePath: wt.path, fresh: false };
 			}
-			throw new Error(`Branch ${params.branch} is currently locked by another active session in ${wt.path}.`);
+			throw new Error(`Branch ${params.branch} is in use by another active session in ${wt.path}.`);
 		}
 	}
 

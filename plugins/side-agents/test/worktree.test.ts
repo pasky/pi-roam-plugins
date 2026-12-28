@@ -273,6 +273,7 @@ test("worktree allocation, reuse, lock ownership, dirty skip, parent protection,
 				parentRepo: repo,
 				parentBranch: "",
 				protectedWorktreePaths: new Set(),
+				occupiedWorktreePaths: new Set(),
 			},
 			ctx,
 		);
@@ -437,21 +438,28 @@ test("never deletes an existing directory, and restores no agent into a checkout
 		assert.equal(readFileSync(join(slot1, "work.txt"), "utf8"), "unsaved");
 
 		runGit(repo, ["checkout", "-q", "-b", "side-agent/mine"]);
-		await assert.rejects(
+		const restore = (occupied: string[]) =>
 			restoreWorktree(
 				env,
 				{
 					...common,
 					...none,
+					occupiedWorktreePaths: new Set(occupied),
 					mainRepoRoot: repo,
 					branch: "side-agent/mine",
 					agentId: "mine",
 					parentRepo: repo,
 				},
 				ctx,
-			),
-			/no side-agent worktree/,
-		);
+			);
+		await assert.rejects(restore([]), /no side-agent worktree/);
+
+		// Another active agent works on the branch, its lock file gone.
+		runGit(repo, ["checkout", "-q", "main"]);
+		const slot2 = join(realpathSync(join(repo, "..")), slotDirName("demo", 2));
+		runGit(repo, ["worktree", "add", "-q", slot2, "side-agent/mine"]);
+		await assert.rejects(restore([slot2]), /in use by another/);
+		assert.equal((await restore([])).worktreePath, slot2);
 	} finally {
 		cleanup();
 	}

@@ -264,9 +264,10 @@ export default defineFacet((host) => {
 			onUsage?: (usage: Parameters<typeof addUsage>[1], model: string) => void,
 		): Promise<{ readonly text: string } | { readonly failure: string; readonly stop: boolean }> => {
 			const no = (failure: string, stop: boolean) => ({ failure, stop });
-			/** The model isn't asked again during this worker's life, unless it is the one the settings name. */
+			/** A summary asks the model no more during this worker's life, unless it is the one the settings name. */
 			const reject = (failure: string, stop = candidate.explicit) => {
-				if (!candidate.explicit) rejectedModels.add(candidateKey(candidate.providerId, candidate.modelId));
+				if (onUsage !== undefined && !candidate.explicit)
+					rejectedModels.add(candidateKey(candidate.providerId, candidate.modelId));
 				return no(failure, stop);
 			};
 			const held = usableProviders.find((h) => h.thing === candidate.providerId);
@@ -367,7 +368,7 @@ export default defineFacet((host) => {
 			for (const candidate of candidates.slice(0, MAX_FALLBACK_ATTEMPTS)) {
 				const answer = await askOne(candidate, system, prompt, ctx);
 				if ("text" in answer) return answer.text;
-				if (answer.stop) break;
+				if (answer.stop || ctx.abortSignal?.aborted === true) break;
 			}
 			return "";
 		};
@@ -418,6 +419,7 @@ export default defineFacet((host) => {
 
 			for (let i = 0; i < limit; i++) {
 				const candidate = candidates[i]!;
+				resolvedModel.set(candidate.displayName);
 				const answer = await askOne(candidate, SUMMARY_SYSTEM_PROMPT, prompt, ctx, (usage, model) => {
 					status = addUsage(status, usage, model);
 				});
@@ -426,7 +428,6 @@ export default defineFacet((host) => {
 					if (answer.stop) break;
 					continue;
 				}
-				resolvedModel.set(candidate.displayName);
 				const summary = sanitizeSummary(answer.text);
 				if (summary === "") {
 					lastFailure = "Empty summary response";
