@@ -61,7 +61,7 @@ To use it on a new machine, move any existing `~/.config/pi` away, then:
 ln -s ~/projects/pi-roam-plugins/config ~/.config/pi
 ```
 
-Edits are live as saved, and so is switching branches in this checkout. `mcp.json` and `models.json` are gitignored, since they may hold credentials and this repository is public.
+Edits are live as saved, and so is switching branches in this checkout. `models.json` is gitignored, since it may hold API keys and this repository is public; keep tokens out of `mcp.json` too.
 
 ## Development
 

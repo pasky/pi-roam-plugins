@@ -1,8 +1,7 @@
 node_modules/
 *.tsbuildinfo
 
-# ~/.config/pi is a symlink to config/: files that may hold credentials, and Pi Roam's own plugin folders
-/config/**/mcp.json
+# ~/.config/pi is a symlink to config/: models.json may hold API keys, and Pi Roam's own plugin folders
 /config/**/models.json
 /config/plugins/
 /config/server/*/plugins/
