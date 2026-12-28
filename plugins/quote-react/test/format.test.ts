@@ -78,8 +78,8 @@ test("computePopupPlacement sits in the right margin on wide panes and docks cle
 		viewportWidth: 1440,
 		viewportHeight: 960,
 		popupHeight: 104,
-		firstLineMiddle: 275,
-		quoteLineMiddle: 25,
+		selectionCapTop: 271,
+		quoteCapTop: 21,
 	});
 	assert.equal(wide.placement, "margin");
 	assert.ok(wide.left >= 1148, `expected popup right of column (1136+12), got ${wide.left}`);
@@ -93,8 +93,8 @@ test("computePopupPlacement sits in the right margin on wide panes and docks cle
 		viewportWidth: 600,
 		viewportHeight: 900,
 		popupHeight: 104,
-		firstLineMiddle: 275,
-		quoteLineMiddle: 25,
+		selectionCapTop: 271,
+		quoteCapTop: 21,
 	});
 	assert.equal(narrow.placement, "below");
 	assert.equal(narrow.top, 288);
@@ -107,8 +107,8 @@ test("computePopupPlacement sits in the right margin on wide panes and docks cle
 		viewportWidth: 600,
 		viewportHeight: 900,
 		popupHeight: 104,
-		firstLineMiddle: 275,
-		quoteLineMiddle: 25,
+		selectionCapTop: 271,
+		quoteCapTop: 21,
 	});
 	assert.equal(narrowNearBottom.placement, "above");
 	assert.equal(narrowNearBottom.top, 720 - 104 - 8);

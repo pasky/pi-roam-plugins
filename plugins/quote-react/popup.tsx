@@ -32,8 +32,8 @@ const HIGHLIGHT_NAME = "pasky-quote-react";
 
 /** Initial popup height estimate before the first real DOM measurement. */
 const INITIAL_POPUP_HEIGHT = 124;
-/** The same for the middle of its first quoted line: border, padding and half a line. */
-const INITIAL_QUOTE_LINE_MIDDLE = 25;
+/** The same for the top of its first quoted line's capitals, from its top. */
+const INITIAL_QUOTE_CAP_TOP = 21;
 
 /** Right-edge scrollbar hit zone inside the scroller (clicking it shouldn't dismiss an active reaction). */
 const SCROLLBAR_HIT_ZONE = 22;
@@ -105,11 +105,30 @@ function getRangeBox(range: Range): BoxRect | null {
 	return null;
 }
 
+/** `y` on the screen's nearest pixel, where the browser draws a baseline. */
+const snapped = (y: number) => Math.round(y * window.devicePixelRatio) / window.devicePixelRatio;
+
+let measuring: CanvasRenderingContext2D | null = null;
+
+/** The top of the capitals in a line of `element`'s text whose client rect is `line`: the rect starts at the font's ascent. */
+function capTopOf(line: DOMRect, element: Element): number {
+	measuring ??= document.createElement("canvas").getContext("2d");
+	if (measuring === null) return line.top;
+	const { fontStyle, fontWeight, fontSize, fontFamily } = getComputedStyle(element);
+	const font = (size: string) => `${fontStyle} ${fontWeight} ${size} ${fontFamily}`;
+	measuring.font = font(fontSize);
+	const ascent = measuring.measureText("H").fontBoundingBoxAscent;
+	// Measured large: at the text's own size the browser rounds a glyph's height to whole pixels.
+	measuring.font = font("1000px");
+	const capHeight = (measuring.measureText("H").actualBoundingBoxAscent / 1000) * Number.parseFloat(fontSize);
+	return snapped(line.top + ascent) - capHeight;
+}
+
 /**
- * The box of the first line of text in `range`. The range's own rects won't do: they include the whole boxes of the
- * lists and paragraphs it covers.
+ * The top of the capitals in the first line of text in `range`. The range's own rects won't do: they include the whole boxes of
+ * the lists and paragraphs it covers.
  */
-function firstLineBox(range: Range): BoxRect | null {
+function firstCapTop(range: Range): number | null {
 	const root = range.commonAncestorContainer;
 	const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
 	for (let node = root instanceof Text ? root : walker.nextNode(); node !== null; node = walker.nextNode()) {
@@ -122,21 +141,21 @@ function firstLineBox(range: Range): BoxRect | null {
 		const part = document.createRange();
 		part.setStart(node, start + selected.search(/\S/));
 		part.setEnd(node, end);
-		const box = [...part.getClientRects()].find((rect) => rect.width > 0);
-		if (box !== undefined) return box;
+		const line = [...part.getClientRects()].find((rect) => rect.width > 0);
+		if (line !== undefined) return capTopOf(line, node.parentElement);
 	}
 	return null;
 }
 
-/** Middle of the first quoted line of `popup`, from its top. */
-function quoteLineMiddle(popup: HTMLElement | null): number {
+/** The top of the capitals in `popup`'s first quoted line, from its top. */
+function quoteCapTop(popup: HTMLElement | null): number {
 	const quote = popup?.querySelector("[data-pasky-quote-react-preview]");
-	if (popup === null || quote == null) return INITIAL_QUOTE_LINE_MIDDLE;
+	if (popup === null || quote == null) return INITIAL_QUOTE_CAP_TOP;
 	const range = document.createRange();
 	range.selectNodeContents(quote);
 	const line = range.getClientRects()[0];
-	if (line === undefined) return INITIAL_QUOTE_LINE_MIDDLE;
-	return (line.top + line.bottom) / 2 - popup.getBoundingClientRect().top;
+	if (line === undefined) return INITIAL_QUOTE_CAP_TOP;
+	return capTopOf(line, quote) - snapped(popup.getBoundingClientRect().top);
 }
 
 /** Safely registers a CSS Custom Highlight for `range`, returning the created Highlight instance (if supported). */
@@ -214,17 +233,17 @@ function QuoteReactController() {
 		const columnEl = scroller.querySelector<HTMLElement>("[data-selectable]");
 		const columnRect = columnEl?.getBoundingClientRect() ?? null;
 		const popupHeight = popupRef.current?.offsetHeight || INITIAL_POPUP_HEIGHT;
-		const firstLine = firstLineBox(range) ?? selectionBox;
-		return computePopupPlacement({
+		const placement = computePopupPlacement({
 			selection: selectionBox,
 			scroller: scrollerRect,
 			column: columnRect,
 			viewportWidth: window.innerWidth,
 			viewportHeight: window.innerHeight,
 			popupHeight,
-			firstLineMiddle: (firstLine.top + firstLine.bottom) / 2,
-			quoteLineMiddle: quoteLineMiddle(popupRef.current),
+			selectionCapTop: firstCapTop(range) ?? selectionBox.top,
+			quoteCapTop: quoteCapTop(popupRef.current),
 		});
+		return { ...placement, top: snapped(placement.top) };
 	}, []);
 
 	const isPopupActive = useCallback((): boolean => {

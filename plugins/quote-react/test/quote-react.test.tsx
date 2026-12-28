@@ -157,7 +157,7 @@ it("opens on the right of the column, appends formatted quote+reaction on Enter,
 		`expected popup right of column (${popupRect.left} >= ${columnRect.right})`,
 	);
 
-	// The first quoted line stands level with the first selected one.
+	// The first quoted line stands level with the first selected one: their capitals' tops, so their middles differ a little.
 	const lineMiddle = (element: Element) => {
 		const range = document.createRange();
 		range.selectNodeContents(element);
@@ -165,7 +165,10 @@ it("opens on the right of the column, appends formatted quote+reaction on Enter,
 		return (line.top + line.bottom) / 2;
 	};
 	const preview = popup.querySelector("[data-pasky-quote-react-preview]")!;
-	await waitFor(() => assert.ok(Math.abs(lineMiddle(preview) - lineMiddle(m1)) <= 1));
+	await waitFor(() => {
+		const apart = lineMiddle(preview) - lineMiddle(m1);
+		assert.ok(Math.abs(apart) <= 3, `expected level lines, ${apart}px apart`);
+	});
 
 	// Native Ctrl+C must NOT be intercepted or steal focus.
 	const scroller = document.querySelector<HTMLElement>("[data-transcript-scroller]");

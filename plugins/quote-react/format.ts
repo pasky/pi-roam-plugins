@@ -139,10 +139,10 @@ export type PlacementInput = {
 	readonly viewportWidth: number;
 	readonly viewportHeight: number;
 	readonly popupHeight: number;
-	/** Middle of the selection's first line of text, in the viewport. */
-	readonly firstLineMiddle: number;
-	/** Middle of the popup's first quoted line, from the popup's top. */
-	readonly quoteLineMiddle: number;
+	/** Top of the capitals in the selection's first line of text, in the viewport. */
+	readonly selectionCapTop: number;
+	/** Top of the capitals in the popup's first quoted line, from the popup's top. */
+	readonly quoteCapTop: number;
 };
 
 /** Computed fixed-position geometry for the popup card. */
@@ -177,8 +177,8 @@ function clamp(value: number, min: number, max: number): number {
  */
 export function computePopupPlacement(input: PlacementInput): PopupPlacement {
 	const { selection, scroller, column, viewportWidth, viewportHeight, popupHeight } = input;
-	/** Beside the selection, the quote's first line stands level with the selection's. */
-	const levelTop = input.firstLineMiddle - input.quoteLineMiddle;
+	/** Beside the selection, the capitals of the quote's first line start level with the selection's (so `top` is not rounded). */
+	const levelTop = input.selectionCapTop - input.quoteCapTop;
 
 	const paneLeft = Math.max(scroller.left + EDGE_PADDING, EDGE_PADDING);
 	const paneRight = Math.min(scroller.right - SCROLLBAR_INSET, viewportWidth - EDGE_PADDING);
@@ -192,7 +192,7 @@ export function computePopupPlacement(input: PlacementInput): PopupPlacement {
 		if (availableRight >= MIN_MARGIN_WIDTH) {
 			const width = Math.min(PREFERRED_WIDTH, Math.floor(availableRight));
 			const top = clamp(levelTop, minTop, maxTop);
-			return { left: Math.round(marginLeft), top: Math.round(top), width, placement: "margin" };
+			return { left: Math.round(marginLeft), top, width, placement: "margin" };
 		}
 	}
 
@@ -202,7 +202,7 @@ export function computePopupPlacement(input: PlacementInput): PopupPlacement {
 	if (availableBeside >= MIN_MARGIN_WIDTH) {
 		const width = Math.min(PREFERRED_WIDTH, Math.floor(availableBeside));
 		const top = clamp(levelTop, minTop, maxTop);
-		return { left: Math.round(besideLeft), top: Math.round(top), width, placement: "margin" };
+		return { left: Math.round(besideLeft), top, width, placement: "margin" };
 	}
 
 	// 3. Narrow / split pane: dock to the right edge of the pane, below (or above) the selection so the quote stays visible.
