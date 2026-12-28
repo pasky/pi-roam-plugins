@@ -2,6 +2,7 @@
 	"$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
 	"root": true,
 	"extends": ["@earendil-works/pi-roam/biome.plugin.json"],
+	"files": { "includes": ["**", "!config/skills"] },
 	"overrides": [
 		{
 			"includes": ["**/keybindings.json"],

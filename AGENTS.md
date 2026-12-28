@@ -1,1 +1,2 @@
 - Apply your plugin changes live once tested.
+- `npm test` and `npm run check` need Node 26; the shell's default is 22, where worker tests fail with `getTestContext is not a function`. Use Pi Roam's own: `PATH=$(ls -d ~/.local/share/pi/install/node/node-v26*/bin):$PATH npm test`.
