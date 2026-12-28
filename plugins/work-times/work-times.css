@@ -21,6 +21,26 @@
 	order: 1;
 }
 
+/*
+ * The working line's time, from the turn's start. Pi Roam's own counts from when the line was drawn, and it draws a new
+ * one after every step or notice: hidden, with ours in its place.
+ */
+:root[data-pasky-call-durations="on"]
+	[data-pasky-turn]
+	[data-transcript-activity]:has(> [data-transcript-working])
+	> [aria-hidden]:last-child
+	> span:first-child {
+	display: none;
+}
+
+:root[data-pasky-call-durations="on"]
+	[data-pasky-turn]
+	[data-transcript-activity]:has(> [data-transcript-working])
+	> [aria-hidden]:last-child::before {
+	content: var(--pasky-turn, "");
+	font-variant-numeric: tabular-nums;
+}
+
 :root[data-pasky-margin-timestamps="on"] [data-pasky-times] > [data-pasky-at] {
 	position: relative;
 }

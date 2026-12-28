@@ -5,6 +5,10 @@
 import { callOf, clockOf, elapsedText, type RowName, type TimeBook, tookText } from "./time-book.ts";
 
 const TOOK = "--pasky-took";
+const TURN = "--pasky-turn";
+
+/** The working line is among the last rows: what can stand below it is a running call's result and queued messages. */
+const LAST_ROWS = 12;
 
 /** The least room left of the text for each form, the widest first (`work-times.css` sets their sizes). */
 const FORMS = [
@@ -24,6 +28,8 @@ export type Going = {
 	readonly calls: ReadonlySet<string>;
 	/** When the message being written began. */
 	readonly writing: number | undefined;
+	/** When the turn going on began. */
+	readonly turn: number | undefined;
 };
 
 /**
@@ -48,7 +54,11 @@ export function annotate(
 		const room = outside + (Number.parseFloat(getComputedStyle(content).paddingInlineStart) || 0);
 		content.dataset.paskyTimes = FORMS.find((each) => room >= each.room)?.form ?? "none";
 	});
-	const rowsChange = new MutationObserver(() => refresh());
+	const rowsChange = new MutationObserver(() => {
+		// At once: a new working line is not to show Pi Roam's own count for a frame.
+		if (frame !== undefined) cancelAnimationFrame(frame);
+		write();
+	});
 
 	const find = () => {
 		if (content?.isConnected) return;
@@ -68,11 +78,13 @@ export function annotate(
 		frame = undefined;
 		find();
 		if (content === null) return;
-		const { calls, writing } = going();
+		const { calls, writing, turn } = going();
 		const now = Date.now();
 		const names: RowName[] = [];
 		let day = clockOf(now).day;
-		for (const row of content.querySelectorAll<HTMLElement>(":scope > [data-row-key]")) {
+		const rows = content.querySelectorAll<HTMLElement>(":scope > [data-row-key]");
+		content.toggleAttribute("data-pasky-turn", turn !== undefined);
+		for (const [index, row] of rows.entries()) {
 			const name = { key: row.dataset.rowKey ?? "", anchor: row.dataset.scrollAnchor ?? "" };
 			names.push(name);
 			const times = book.of(name);
@@ -88,6 +100,9 @@ export function annotate(
 				put(row, "paskyAt", date + clock.long);
 				put(row, "paskyAtShort", date + clock.short);
 			}
+			// The styles show it on the working line only.
+			const working = turn !== undefined && index >= rows.length - LAST_ROWS && name.key.startsWith("act:");
+			setText(row, TURN, working ? elapsedText(now - turn) : undefined);
 			const call = /^[sc]:/.test(name.key) ? callOf(name) : undefined;
 			if (call === undefined) continue;
 			const start = calls.has(call) ? book.startOf(call) : undefined;
@@ -97,12 +112,9 @@ export function annotate(
 					: start === undefined
 						? undefined
 						: elapsedText(now - start);
-			const value = took === undefined ? "" : `"${took}"`;
-			if (row.style.getPropertyValue(TOOK) === value) continue;
-			if (value === "") row.style.removeProperty(TOOK);
-			else row.style.setProperty(TOOK, value);
+			setText(row, TOOK, took);
 		}
-		if (calls.size > 0) timer ??= setInterval(refresh, 1000);
+		if (calls.size > 0 || turn !== undefined) timer ??= setInterval(refresh, 1000);
 		else {
 			clearInterval(timer);
 			timer = undefined;
@@ -130,13 +142,23 @@ export function annotate(
 			rooms.disconnect();
 			if (content === null) return;
 			delete content.dataset.paskyTimes;
+			delete content.dataset.paskyTurn;
 			for (const row of content.querySelectorAll<HTMLElement>(":scope > [data-row-key]")) {
 				delete row.dataset.paskyAt;
 				delete row.dataset.paskyAtShort;
-				row.style.removeProperty(TOOK);
+				setText(row, TOOK, undefined);
+				setText(row, TURN, undefined);
 			}
 		},
 	};
+}
+
+/** Sets custom property `name` of `row` to `text` as a CSS string. */
+function setText(row: HTMLElement, name: string, text: string | undefined): void {
+	const value = text === undefined ? "" : `"${text}"`;
+	if (row.style.getPropertyValue(name) === value) return;
+	if (value === "") row.style.removeProperty(name);
+	else row.style.setProperty(name, value);
 }
 
 function put(row: HTMLElement, name: "paskyAt" | "paskyAtShort", value: string): void {

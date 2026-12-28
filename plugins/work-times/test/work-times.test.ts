@@ -45,6 +45,14 @@ test("a row without a time asks for nothing; pages of rows never seen follow the
 	assert.equal(book.missing(rows, new Set(["-51", "51-"])), undefined);
 });
 
+test("a turn counts from its first entry with a time, once that entry was seen", () => {
+	const book = new TimeBook();
+	book.add([entry(12, answer(3000, 0)), entry(11, { role: "user", timestamp: 2000 })]);
+	assert.equal(book.since(10), undefined);
+	book.add([entry(10), entry(9, { role: "user", timestamp: 1000 })]);
+	assert.equal(book.since(10), 2000);
+});
+
 test("durations read short", () => {
 	assert.deepEqual([85, 3290, 42_900, 185_000, 3_720_000].map(tookText), ["85ms", "3.2s", "42s", "3m 05s", "1h 02m"]);
 	assert.equal(elapsedText(-20), "0s");

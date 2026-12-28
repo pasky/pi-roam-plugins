@@ -73,6 +73,21 @@ export class TimeBook {
 		}
 	}
 
+	/** Whether entry `id` was seen. */
+	has(id: number): boolean {
+		return this.#entries.has(id);
+	}
+
+	/** When what began with entry `first` began: its time, or the next entry's that has one (a notice has none). */
+	since(first: number): number | undefined {
+		if (!this.#entries.has(first)) return undefined;
+		let next: number | undefined;
+		for (const [id, at] of this.#entries) {
+			if (id >= first && at !== undefined && (next === undefined || id < next)) next = id;
+		}
+		return next === undefined ? undefined : this.#entries.get(next);
+	}
+
 	/** Call `id` was seen to start at `at`; the first time counts. */
 	started(id: string, at: number): void {
 		if (!this.#started.has(id)) this.#started.set(id, at);
