@@ -3,7 +3,7 @@
 
 import { type Command, TitleIcon, useAction, useCommand } from "@earendil-works/pi-roam/v1/web";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
-import { useLayoutEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import {
 	MonoAntialiased,
 	MonoDarkCanvas,
@@ -14,6 +14,7 @@ import {
 } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { monoProsePlugin } from "./plugin.ts";
+import { watchWideTables } from "./wide-tables.ts";
 
 /** Command palette toggle for mono transcript prose. */
 export const ToggleMonoProse: Command = {
@@ -49,6 +50,11 @@ export function MonoProseHold() {
 			delete root.dataset.paskyMonoWide;
 		};
 	}, [enabled, headings, glow, canvas, aa, wide]);
+
+	useEffect(() => {
+		if (wide !== "on") return undefined;
+		return watchWideTables(document);
+	}, [wide]);
 
 	useCommand(ToggleMonoProse, () => action.run((ctx) => setEnabled(enabled === "on" ? "off" : "on", ctx)));
 	return null;

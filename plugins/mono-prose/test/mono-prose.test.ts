@@ -9,6 +9,7 @@ import {
 	MonoProseEnabled,
 	MonoWideBlocks,
 } from "../contract.ts";
+import { cellMinWidthPx } from "../wide-tables.ts";
 
 test("mono prose preferences default to the chosen dark-mode recipe", () => {
 	assert.equal(MonoProseEnabled.name, "pasky.mono-prose.enabled");
@@ -45,5 +46,59 @@ test("mono-prose.css covers light mode, explicit/system dark mode, wide blocks, 
 	assert.match(css, /content-visibility: visible;/);
 	assert.match(css, /\[data-transcript-markdown\] > div > div > table/);
 	assert.match(css, /inline-size: max-content;/);
+	assert.match(css, /--pasky-col-cap: clamp\(34ch, 25cqi, 50ch\);/);
+	assert.match(css, /max-inline-size: max\(var\(--pasky-col-cap\), var\(--pasky-cell-min, 0px\)\);/);
 	assert.match(css, /\[data-code-snippet\]/);
+});
+
+test("cellMinWidthPx rescues overflowing cells for content-box and border-box without false positives", () => {
+	// Hidden or non-overflowing (including 1px subpixel tolerance) cells need no override.
+	assert.equal(
+		cellMinWidthPx({
+			scrollWidth: 600,
+			clientWidth: 0,
+			offsetWidth: 0,
+			paddingInlineStart: 12,
+			paddingInlineEnd: 12,
+			boxSizing: "content-box",
+		}),
+		null,
+	);
+	assert.equal(
+		cellMinWidthPx({
+			scrollWidth: 401,
+			clientWidth: 400,
+			offsetWidth: 400,
+			paddingInlineStart: 12,
+			paddingInlineEnd: 12,
+			boxSizing: "content-box",
+		}),
+		null,
+	);
+
+	// Content-box cell with 600px unbreakable content + 24px start padding -> scrollWidth = 624 -> needs 600px.
+	assert.equal(
+		cellMinWidthPx({
+			scrollWidth: 624,
+			clientWidth: 400,
+			offsetWidth: 401,
+			paddingInlineStart: 24,
+			paddingInlineEnd: 24,
+			boxSizing: "content-box",
+		}),
+		600,
+	);
+
+	// Border-box cell with 600px unbreakable content + 24px padding each side + 2px border -> needs 650px.
+	assert.equal(
+		cellMinWidthPx({
+			scrollWidth: 624,
+			clientWidth: 400,
+			offsetWidth: 402,
+			paddingInlineStart: 24,
+			paddingInlineEnd: 24,
+			boxSizing: "border-box",
+		}),
+		650,
+	);
 });

@@ -234,3 +234,23 @@
 	min-inline-size: 100%;
 	max-inline-size: var(--pasky-wide-max);
 }
+
+/*
+ * Cap each wide-table column's preferred width at `clamp(34ch, 25cqi, 50ch)` so 2–4 column tables with long prose
+ * cells stay proportional instead of stretching single sentences across a huge monitor, while 5+ column tables still
+ * fill the pane. Unbreakable tokens, nowrap chips, and wide images that overflow this cap get `--pasky-cell-min` set
+ * by `wide-tables.ts` so only their column expands to fit.
+ */
+:root[data-pasky-mono-wide="on"] [data-transcript-answer] [data-transcript-markdown] > div > div > table :is(th, td),
+:root[data-pasky-mono-wide="on"]
+	[data-transcript-answer]
+	[data-transcript-markdown]
+	> div
+	> details
+	> div
+	> div
+	> table
+	:is(th, td) {
+	--pasky-col-cap: clamp(34ch, 25cqi, 50ch);
+	max-inline-size: max(var(--pasky-col-cap), var(--pasky-cell-min, 0px));
+}

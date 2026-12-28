@@ -11,7 +11,7 @@ Renders Pi Roam transcript messages in **Niphra Mono** (already bundled with Pi 
 - **Dark-mode optical tuning:** counters dark-mode halation with `350` body weight at `oklch(84% 0 0)` and `500` bold emphasis in **Elanor Mint** (`oklch(88% 0.075 158.68)`) with an optional subtle CRT phosphor micro-glow.
 - **Markdown-native headings:** compact mono headings with muted `#` / `##` / `###` prefixes and a hairline rule under `#` / `##` headings.
 - **Tuned prose canvas:** optionally uses warm paper (`oklch(98.6% 0.005 85)`) in light mode and deeper `oklch(18% 0 0)` canvas / `oklch(16% 0 0)` surface in dark mode.
-- **Wide tables & code blocks:** lets wide markdown tables and fenced code blocks in assistant answers expand symmetrically past the 832px text column up to the full conversation pane width minus padding (keeping narrow blocks flush and scrolling horizontally once they hit the pane edge).
+- **Wide tables & code blocks:** lets wide markdown tables and fenced code blocks in assistant answers expand symmetrically past the 832px text column up to the full conversation pane width minus padding, with a per-column preferred width cap (`clamp(34ch, 25cqi, 50ch)`) so prose-heavy tables stay proportional while unbreakable tokens and wide images still expand their column cleanly.
 
 ## Settings & command
 
