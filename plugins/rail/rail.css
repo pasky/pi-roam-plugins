@@ -1,0 +1,14 @@
+/* Each level's rows as a flex column, so a row's `order` can move it. */
+[data-coding-places] ul:has(> [data-coding-item]) {
+	display: flex;
+	flex-direction: column;
+}
+
+[data-pasky-rail-project] {
+	display: inline-flex;
+}
+
+/* An open project's sessions show their own state. */
+:has(> [data-coding-fold][aria-expanded="true"]) > * [data-pasky-rail-project] {
+	display: none;
+}

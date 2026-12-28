@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "pasky.rail",
+	"title": "Rail",
+	"description": "Sidebar tweaks for many projects: empty projects sort last, and a folded project shows its sessions' combined status or latest activity.",
+	"version": "0.1.0",
+	"requires": ["pi.coding", "pi.sessions", "pi.transcript"]
+}
