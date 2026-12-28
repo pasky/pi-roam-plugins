@@ -31,7 +31,7 @@ import "./quote-react.css";
 const HIGHLIGHT_NAME = "pasky-quote-react";
 
 /** Initial popup height estimate before the first real DOM measurement. */
-const INITIAL_POPUP_HEIGHT = 104;
+const INITIAL_POPUP_HEIGHT = 124;
 
 /** Right-edge scrollbar hit zone inside the scroller (clicking it shouldn't dismiss an active reaction). */
 const SCROLLBAR_HIT_ZONE = 22;

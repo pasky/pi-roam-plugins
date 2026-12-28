@@ -35,8 +35,9 @@
 	box-sizing: border-box;
 	display: flex;
 	flex-direction: column;
-	gap: var(--semantic-dimension-space-gap-x-small, 4px);
-	padding: var(--semantic-dimension-space-padding-small, 8px);
+	gap: 8px;
+	/* The text stands as far from the border as the composer's does (its 16px text inset). */
+	padding: 12px var(--semantic-dimension-space-padding-x-large, 16px);
 	border: var(--semantic-dimension-border-width-default, 1px) solid
 		var(--semantic-color-border-secondary, rgb(128 128 128 / 0.3));
 	border-radius: var(--semantic-dimension-radius-medium, 8px);
@@ -62,7 +63,7 @@
 
 .pasky-quote-react-quote {
 	margin: 0;
-	padding-inline-start: var(--semantic-dimension-space-padding-small, 8px);
+	padding-inline-start: 10px;
 	border-inline-start: 2px solid var(--semantic-color-border-primary, rgb(128 128 128 / 0.45));
 	color: var(--semantic-color-text-secondary, currentColor);
 	font: var(--semantic-typography-ui-tertiary, 0.75rem / 1.35 inherit);
@@ -124,6 +125,8 @@
 	min-inline-size: 1.5rem;
 	block-size: 1.5rem;
 	padding-inline: 6px;
+	/* The arrow, not its hover box, ends on the text's edge. */
+	margin-inline-end: -6px;
 	border: 0;
 	border-radius: var(--semantic-dimension-radius-small, 6px);
 	background: var(--semantic-color-background-fill-ghost-neutral, transparent);
