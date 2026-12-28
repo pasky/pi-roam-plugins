@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "pasky.chip-copy",
+	"title": "Chip copy",
+	"description": "Right-click a file, session or person chip in chat to select it, so the browser's own Copy (or Ctrl+C) gives its full path or @name.",
+	"version": "0.1.0",
+	"requires": ["pi.transcript"]
+}

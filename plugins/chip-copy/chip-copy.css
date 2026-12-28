@@ -1,0 +1,14 @@
+/*
+ * A file chip's name is `user-select: none` in Pi Roam, so a selection over it shows no highlight and looks as if the
+ * chip were left out. Make the name selectable, and its unseen `@<label>` twin not, so it isn't read twice. An upload's
+ * chip ("Upload › name") stays as it is: only its twin says the path.
+ */
+[data-mention-copy] [data-mention-type]:not(:has([data-file-chip="place"])) > [data-file-chip="name"] {
+	-webkit-user-select: text;
+	user-select: text;
+}
+
+[data-mention-copy] [data-mention-type]:not(:has([data-file-chip="place"])) > [data-file-chip="said"] {
+	-webkit-user-select: none;
+	user-select: none;
+}
