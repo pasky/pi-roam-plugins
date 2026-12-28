@@ -4,7 +4,7 @@ Port of [`pi-side-agents`](https://github.com/pasky/pi-side-agents) to Pi Roam: 
 
 ## What it does
 
-- **Start-screen toggle (`Cmd+S` / `Ctrl+S`):** adds a **Side agent** toggle pill to the *"What do you want to do?"* composer footer (leaving `StartComposer` and `pasky.modes` untouched), remembered per project. When active, submitting your prompt allocates a clean worktree slot, moves the new session there before the first LLM request, and runs `.pi/side-agent-start.sh`.
+- **Start-screen toggle (`Cmd+S` / `Ctrl+S`):** adds a **Side agent** toggle pill to the *"What do you want to do?"* composer footer (leaving `StartComposer` and `pasky.modes` untouched), remembered per project. When active, submitting your prompt allocates a clean worktree slot on a branch named after the prompt's first three words, moves the new session there before the first LLM request, and runs `.pi/side-agent-start.sh`.
 - **Worktree pool & reuse:** scans sibling `../<repo>-agent-worktree-####` slots, skips locked (`.pi/active.lock` or `git worktree lock`)/dirty/parent-protected slots, detaches + resets + cleans + checks out `side-agent/<slug>`, safely prunes merged old `side-agent/*` branches, symlinks `.pi/side-agent-*` from the main repo, and writes `.pi/active.lock` (including `parentRepo`, `parentBranch`, `agentId` so `.pi/side-agent-finish.sh` needs no persistent shell env vars). Works over `pi.environments` (`MachineHost.env`), so it works on SSH and Radius machines too.
 - **Archive / Restore lifecycle:**
   - **Archiving** a side-agent session automatically releases `<worktree>/.pi/active.lock` so the slot returns to the pool (while leaving unmerged branches parked in git).

@@ -17,6 +17,7 @@ import {
 	agentTool,
 	allow,
 	arr,
+	awaitWithContext,
 	BACKGROUND_CONTEXT,
 	bool,
 	type Context,
@@ -431,6 +432,16 @@ function guardedTool(
 	};
 }
 
+/** `context` without its cancellation: still a harness context, which `chord()` needs (`BACKGROUND_CONTEXT` is none). */
+function uncancelled(context: Context): Context {
+	return {
+		abortSignal: undefined,
+		telemetry: context.telemetry,
+		value: (key) => context.value(key),
+		toString: () => `${context}.uncancelled`,
+	};
+}
+
 /** Run `fn` with a bounded timeout joined to `parent` context so worker init/turns never stall indefinitely. */
 async function withBoundedTimeout<T>(parent: Context, ms: number, fn: (ctx: Context) => Promise<T>): Promise<T> {
 	const controller = new AbortController();
@@ -552,8 +563,9 @@ export default defineFacet((host) => {
 
 		/** Read this session's `SideAgentRecord` (and trigger manual auto-provisioning once on fresh sessions). */
 		const ensureProvisioned = (context: Context): Promise<void> => {
-			if (provisionDone !== undefined) return provisionDone;
-			provisionDone = withBoundedTimeout(context, AUTO_PROVISION_TIMEOUT_MS, async (bounded) => {
+			// Shared by every caller, so it outlives each one's cancellation: a `ready()` cancelled as the parts change during
+			// startup would otherwise leave the session without its worktree for good.
+			provisionDone ??= withBoundedTimeout(uncancelled(context), AUTO_PROVISION_TIMEOUT_MS, async (bounded) => {
 				try {
 					const session = runtime.value.session;
 					const current = await until(settings, (v) => v !== undefined, bounded);
@@ -590,12 +602,10 @@ export default defineFacet((host) => {
 				} catch (error) {
 					// Fail fast and mark null so we NEVER stall subsequent LLM turns if the server endpoint is unavailable.
 					cachedRecord = null;
-					if (!context.abortSignal?.aborted) {
-						reportError("side-agents: worker auto-provision failed", error, BACKGROUND_CONTEXT);
-					}
+					reportError("side-agents: worker auto-provision failed", error, BACKGROUND_CONTEXT);
 				}
 			});
-			return provisionDone;
+			return awaitWithContext(provisionDone, context);
 		};
 
 		// Keep `cachedRecord` warm if a record appears while the worker is live (e.g. restore).

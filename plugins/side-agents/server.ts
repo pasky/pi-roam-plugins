@@ -4,8 +4,8 @@
 // - `SideAgentToolsKind` (`pasky.side-agents.tools`): AgentTools configuration Thing with switches and server-brokered
 //   `start`, `send`, `status`, `stop`, `list`, and `archive` methods (creating child sessions in the same Project and
 //   opening their `a2a` inbox).
-// - `SideAgentDirectory`: page-facing live directory for sidebar nesting, start-screen toggle persistence, draft branch
-//   hints, and orphan worktree lock inspection/reclaim.
+// - `SideAgentDirectory`: page-facing live directory for sidebar nesting, start-screen toggle persistence, submitted
+//   messages naming manual side agents, and orphan worktree lock inspection/reclaim.
 // - `SideAgentWorker`: worker-only endpoint for reading immutable `<side_agent>` metadata, auto-provisioning worktrees
 //   for sessions created with the start-screen toggle ON, awaiting slow `.pi/side-agent-start.sh` runs, and forwarding
 //   child `onRunEnd` reports to the parent session.
@@ -110,6 +110,7 @@ import { sideAgentsPlugin } from "./plugin.ts";
 import { Switches } from "./switches.ts";
 import {
 	allocateWorktree,
+	firstWords,
 	inspectWorktreeLocks,
 	reclaimWorktreeLock,
 	releaseWorktreeLock,
@@ -307,7 +308,7 @@ async function withRepoLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
 /** In-flight `.pi/side-agent-start.sh` promises for auto-provisioned sessions. */
 const pendingStartScripts = new Map<SessionId, Promise<StartScriptResult>>();
 
-/** Short-lived draft hints captured on Enter/Click in StartComposer (`${person}:${workspace}`). */
+/** Messages submitted on the start screen, kept briefly to name their side agents (`${person}:${workspace}`). */
 const pendingHints = new Map<string, { readonly hint: string; readonly at: number }>();
 
 /** Sessions already evaluated by `autoProvision` and determined not to be side agents. */
@@ -317,7 +318,7 @@ const skippedAutoProvision = new Set<SessionId>();
 const provisioningSlots = new Set<string>();
 const provisioningSessions = new Set<SessionId>();
 
-/** Consume a recent draft hint for `(person, workspace)` if within TTL. */
+/** Consume a recently submitted message for `(person, workspace)` if within TTL. */
 function takePendingHint(person: string, workspace: WorkspaceId): string | undefined {
 	const key = `${person}:${workspace}`;
 	const entry = pendingHints.get(key);
@@ -1205,7 +1206,8 @@ export default defineFacet((host, self) => {
 						}
 
 						const standIn = live.name === "" || live.name === "Session" || live.name === "New session";
-						const hint = takePendingHint(enabledPerson, parentWorkspace) ?? (!standIn ? live.name : "task");
+						const message = takePendingHint(enabledPerson, parentWorkspace) ?? (standIn ? "" : live.name);
+						const hint = firstWords(message) || "task";
 
 						const record = await withRepoLock(`${machine}:${repo.mainRepoRoot}`, async () => {
 							// Double-check inside lock in case a concurrent call already provisioned.

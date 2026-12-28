@@ -10,6 +10,7 @@ import { computeNestedSessionOrder } from "../nesting-order.ts";
 import {
 	allocateWorktree,
 	deduplicateAgentId,
+	firstWords,
 	inspectWorktreeLocks,
 	parseSlotIndex,
 	readActiveLock,
@@ -55,6 +56,8 @@ test("slugifyAgentHint, deduplicateAgentId, and slot naming", () => {
 	assert.equal(slugifyAgentHint("side-agent/My_Feature"), "my-feature");
 	assert.equal(slugifyAgentHint("   !!!   "), "task");
 	assert.equal(slugifyAgentHint("a".repeat(80)).length, 48);
+	assert.equal(slugifyAgentHint(firstWords("side-agent: why — are manually spawned\nmore")), "side-agent-why-are");
+	assert.equal(firstWords("  — \n"), "");
 
 	const taken = new Set(["fix-auth", "fix-auth-2"]);
 	assert.equal(deduplicateAgentId("Fix Auth", taken), "fix-auth-3");

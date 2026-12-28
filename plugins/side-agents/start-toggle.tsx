@@ -5,8 +5,8 @@
 //   and model pickers cleanly together in the composer footer).
 // - Remembers the last toggle state per project on the server (`SideAgentDirectory.getToggle` / `setToggle`).
 // - Keyboard-only usable via `Cmd+S` / `Ctrl+S` (`ToggleSideAgent`), Cmd+K, or Tab+Space/Enter on the pill.
-// - Non-blockingly captures the composer's draft text right as Enter/Send fires when active, sending a short-lived
-//   branch slug hint to the server so manual worktree branches get clean descriptive names.
+// - On submit (Enter or Send) with the toggle on, sends the message text to the server, which names the worktree branch
+//   from its first words: the session's worker gets the message only after `ready()`, so after the worktree exists.
 
 import { Tooltip } from "@earendil-works/elanor-react";
 import type { WorkspaceId } from "@earendil-works/pi-roam/v1";
@@ -30,11 +30,9 @@ const NO_READ = [] as const;
 
 const IS_MAC = typeof navigator !== "undefined" && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent);
 
-/** Extract the plain text currently typed in the composer container for branch-slug hints. */
-function readComposerDraftText(composerEl: Element | null): string {
-	if (composerEl === null) return "";
-	const editable = composerEl.querySelector<HTMLElement>('[data-message], [contenteditable="true"], textarea');
-	return (editable?.textContent ?? (editable as HTMLTextAreaElement | null)?.value ?? "").trim().slice(0, 400);
+/** The message typed in the start composer (`innerText` keeps line breaks between words, `textContent` does not). */
+function readDraft(startRoot: Element): string {
+	return (startRoot.querySelector<HTMLElement>("[data-message]")?.innerText ?? "").trim().slice(0, 400);
 }
 
 /**
@@ -179,54 +177,32 @@ function StartToggleButton({ workspace, focus }: { readonly workspace: Workspace
 	// Single authoritative key handler via Pi Roam's command dispatcher (`keys: ["mod+s"]`).
 	useCommand(ToggleSideAgent, api !== undefined ? toggle : undefined);
 
-	// Capture the prompt text debounced while typing AND right before StartComposer submits so the hint is already
-	// on the server before StartComposer unmounts on navigation, giving manual branches a clean descriptive slug.
+	// Capture phase: runs before the composer submits and clears the draft. Listens on the start screen's root since the
+	// `below` slot is a sibling of the composer's panel (`[data-composer]`), not inside it.
 	useEffect(() => {
 		if (api === undefined) return;
-		const composer = anchorRef.current?.closest("[data-composer]") ?? null;
-		if (composer === null) return;
-
-		let debounceTimer: ReturnType<typeof setTimeout> | undefined;
-		let lastSent = "";
+		const startRoot = anchorRef.current?.closest("[data-coding-start-composer]") ?? null;
+		if (startRoot === null) return;
 
 		const sendHint = () => {
 			if (!enabledRef.current) return;
-			const hint = readComposerDraftText(composer);
-			if (hint.length === 0 || hint === lastSent) return;
-			lastSent = hint;
-			void hintRunRef.current((ctx) => api.setPendingHint({ workspace, hint }, ctx));
+			const hint = readDraft(startRoot);
+			if (hint.length > 0) void hintRunRef.current((ctx) => api.setPendingHint({ workspace, hint }, ctx));
 		};
-
-		const onInput = () => {
-			if (!enabledRef.current) return;
-			clearTimeout(debounceTimer);
-			debounceTimer = setTimeout(sendHint, 250);
-		};
-
 		const onKeyDown = (event: Event) => {
-			const ke = event as KeyboardEvent;
-			if (ke.key === "Enter" && !ke.shiftKey && !ke.altKey && !ke.ctrlKey && !ke.metaKey && !ke.isComposing) {
-				clearTimeout(debounceTimer);
+			const { key, shiftKey, isComposing, target } = event as KeyboardEvent;
+			if (key === "Enter" && !shiftKey && !isComposing && (target as Element).closest("[data-message]") !== null)
 				sendHint();
-			}
+		};
+		const onClick = (event: Event) => {
+			if ((event.target as Element).closest("[data-composer-send]") !== null) sendHint();
 		};
 
-		const onPointerDown = (event: Event) => {
-			const target = event.target as HTMLElement | null;
-			if (target?.closest('button[type="submit"], [data-composer-send]') != null) {
-				clearTimeout(debounceTimer);
-				sendHint();
-			}
-		};
-
-		composer.addEventListener("input", onInput, true);
-		composer.addEventListener("keydown", onKeyDown, true);
-		composer.addEventListener("pointerdown", onPointerDown, true);
+		startRoot.addEventListener("keydown", onKeyDown, true);
+		startRoot.addEventListener("click", onClick, true);
 		return () => {
-			clearTimeout(debounceTimer);
-			composer.removeEventListener("input", onInput, true);
-			composer.removeEventListener("keydown", onKeyDown, true);
-			composer.removeEventListener("pointerdown", onPointerDown, true);
+			startRoot.removeEventListener("keydown", onKeyDown, true);
+			startRoot.removeEventListener("click", onClick, true);
 		};
 	}, [api, workspace]);
 

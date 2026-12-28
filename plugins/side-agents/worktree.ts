@@ -96,6 +96,16 @@ export function slugifyAgentHint(input: string): string {
 	return cut.length > 0 ? cut : "task";
 }
 
+/** The first `count` words of a message's first line, as the name hint of a manually started side agent. */
+export function firstWords(message: string, count = 3): string {
+	const line = message.trim().split(/\r?\n/, 1)[0] ?? "";
+	return line
+		.split(/\s+/)
+		.filter((word) => /[a-z0-9]/i.test(word))
+		.slice(0, count)
+		.join(" ");
+}
+
 /** Choose a unique agent ID by appending `-2`, `-3`, ... against `taken` (all lowercase). */
 export function deduplicateAgentId(baseSlug: string, taken: ReadonlySet<string>): string {
 	const base = slugifyAgentHint(baseSlug);
