@@ -62,7 +62,7 @@ export class Tracker {
 	#drop: Drop;
 	#lastEntry = 0;
 	#entry: ReturnType<typeof cacheEntry>;
-	#warmCost = 0;
+	#warm = { pings: 0, cost: 0 };
 	#compactions = new Map<number, { tokens: number; cost: number }>();
 	#notices: Notice[] = [];
 	#runNoticeKinds = new Set<Notice["kind"]>();
@@ -143,8 +143,8 @@ export class Tracker {
 			if (entry?.warm && entry.usageKey === delta.key && delta.cached > 0 && delta.output <= 1 && this.#previous) {
 				this.#previous = { ...this.#previous, timestamp: now, prompt: delta.prompt, reportedCache: true };
 				this.#entry = { ...entry, expires: now + entry.ttlMs };
-				this.#warmCost += delta.cost;
-				this.#notice("cacheWarming", formatWarm(this.#warmCost), now, emitted);
+				this.#warm = { pings: this.#warm.pings + 1, cost: this.#warm.cost + delta.cost };
+				this.#notice("cacheWarming", formatWarm(delta.cost, this.#warm.pings, this.#warm.cost), now, emitted);
 			}
 		}
 		if (entries) {
@@ -185,7 +185,7 @@ export class Tracker {
 			this.#lastMessage = undefined;
 			this.#previous = undefined;
 			this.#entry = undefined;
-			this.#warmCost = 0;
+			this.#warm = { pings: 0, cost: 0 };
 		}
 		if (entry.kind !== "pi.assistant") return;
 		const message = entry.model?.[0];
@@ -206,7 +206,7 @@ export class Tracker {
 		}
 		this.#previous = baseline(message, this.#previous);
 		this.#drop = drop;
-		this.#warmCost = 0;
+		this.#warm = { pings: 0, cost: 0 };
 		if (promptTokens(message.usage) > 0) {
 			this.#entry = cacheEntry(message, matched);
 		}

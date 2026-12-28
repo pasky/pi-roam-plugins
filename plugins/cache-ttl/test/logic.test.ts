@@ -157,7 +157,9 @@ it("refreshes the TTL and comparison baseline only for matching, isolated one-to
 	// A failed/zero-usage response must not falsely reset the TTL countdown.
 	track.commit({ entries: [entry(2, { ...original, timestamp: 700000, usage: usage(0) })] }, 700_000, ctx);
 	assert.equal(track.status().countdown?.expires, 843000);
-	assert.deepEqual(track.status().notices, [{ kind: "cacheWarming", text: "Cache warmed: $0.060", at: 543_000 }]);
+	assert.deepEqual(track.status().notices, [
+		{ kind: "cacheWarming", text: "Cache warmed: $0.030 (2 pings, $0.060 total)", at: 543_000 },
+	]);
 	track.commit({ entries: [entry(3, { ...original, timestamp: 600000, usage: usage(30000) })] }, 620000, ctx);
 	assert.equal(track.status().notices.at(-1)?.text, "Cache miss: 30k tokens re-billed (~$0.27)");
 });

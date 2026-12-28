@@ -44,8 +44,13 @@ export function formatCompaction(tokens: number, cost: number) {
 	return `Compaction: ${formatTokens(tokens)} tokens billed${price(cost)}`;
 }
 
-export function formatWarm(cost: number) {
-	return `Cache warmed: $${cost.toFixed(6).replace(/(\.\d{3}\d*?)0+$/, "$1")}`;
+function warmPrice(cost: number) {
+	return `$${cost >= 0.01 ? cost.toFixed(3) : cost.toFixed(6).replace(/(\.\d{3}\d*?)0+$/, "$1")}`;
+}
+
+/** Each ping gets its own permanent row, so lead with its own cost; the total covers pings since the last answer. */
+export function formatWarm(cost: number, pings: number, total: number) {
+	return `Cache warmed: ${warmPrice(cost)}${pings > 1 ? ` (${pings} pings, ${warmPrice(total)} total)` : ""}`;
 }
 
 export type Previous = { prompt: number; key: string; timestamp: number; reportedCache: boolean };
