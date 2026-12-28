@@ -183,9 +183,8 @@ export default defineFacet((host) => {
 			observation = open.durable.observeCommits({
 				advance: ({ changes }, ctx) => {
 					for (const [id, facts] of groupChanges(changes)) {
-						const track = tracker(open.durable, id);
-						const emitted = track.commit(facts, Date.now(), ctx);
-						for (const notice of track.due(emitted, facts.live)) void appendInlineNotice(open, id, notice);
+						const emitted = tracker(open.durable, id).commit(facts, Date.now(), ctx);
+						for (const notice of emitted) void appendInlineNotice(open, id, notice);
 					}
 				},
 				end: () => {},

@@ -102,9 +102,12 @@ export function annotate(
 			}
 			// The styles show it on the working line only.
 			const working = turn !== undefined && index >= rows.length - LAST_ROWS && name.key.startsWith("act:");
-			setText(row, TURN, working ? elapsedText(now - turn) : undefined);
-			const call = /^[sc]:/.test(name.key) ? callOf(name) : undefined;
-			if (call === undefined) continue;
+			const call = callOf(name);
+			// A notice below a run's line makes Pi Roam take the run for over ("0s") while its last call still runs.
+			const still = name.key.startsWith("act:") && call !== undefined && calls.has(call);
+			row.toggleAttribute("data-pasky-still", still);
+			setText(row, TURN, working || (still && turn !== undefined) ? elapsedText(now - turn) : undefined);
+			if (call === undefined || !/^[sc]:/.test(name.key)) continue;
 			const start = calls.has(call) ? book.startOf(call) : undefined;
 			const took =
 				times?.tookMs !== undefined
@@ -148,6 +151,7 @@ export function annotate(
 				delete row.dataset.paskyAtShort;
 				setText(row, TOOK, undefined);
 				setText(row, TURN, undefined);
+				delete row.dataset.paskyStill;
 			}
 		},
 	};

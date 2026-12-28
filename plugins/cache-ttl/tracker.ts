@@ -66,8 +66,6 @@ export class Tracker {
 	#compactions = new Map<number, { tokens: number; cost: number }>();
 	#notices: Notice[] = [];
 	#runNoticeKinds = new Set<Notice["kind"]>();
-	#toolsRunning = false;
-	#held: Notice[] = [];
 
 	status(): Status {
 		const entry = this.#entry;
@@ -79,7 +77,6 @@ export class Tracker {
 
 	/** The worker may start on a session with history. Never replace a commit received during the reads. */
 	seed(live: LiveState | undefined, agent: AgentState | undefined, ledger: Ledger | undefined) {
-		if (this.#busy === undefined) this.#toolsRunning = toolsRunning(live);
 		this.#busy ??= busy(live);
 		this.#selected ??= selected(agent);
 		this.#ledger ??= ledger ?? {};
@@ -173,21 +170,6 @@ export class Tracker {
 		return emitted;
 	}
 
-	/**
-	 * The notices to write into the transcript now, given what a commit emitted. None while a tool runs: an entry after
-	 * its call makes Pi Roam start another "Working…" line below, counting from zero. They come once the tools are done;
-	 * of several warmings only the last, which has their total.
-	 */
-	due(emitted: readonly Notice[], live: LiveState | undefined): readonly Notice[] {
-		if (live) this.#toolsRunning = toolsRunning(live);
-		for (const notice of emitted) {
-			if (notice.kind === "cacheWarming") this.#held = this.#held.filter((held) => held.kind !== notice.kind);
-			this.#held.push(notice);
-		}
-		if (this.#toolsRunning || this.#held.length === 0) return [];
-		return this.#held.splice(0);
-	}
-
 	#notice(kind: Notice["kind"], text: string | undefined, at: number, emitted?: Notice[]) {
 		if (!text) return;
 		const notice: Notice = { kind, text, at };
@@ -237,10 +219,6 @@ function selected(agent?: AgentState) {
 
 function busy(live?: LiveState) {
 	return !!(live?.run || live?.generation || live?.compactions?.length);
-}
-
-function toolsRunning(live?: LiveState) {
-	return live?.tools?.some((tool) => tool.status !== "done") === true;
 }
 
 function cacheEntry(message: AssistantMessage, request?: Request) {

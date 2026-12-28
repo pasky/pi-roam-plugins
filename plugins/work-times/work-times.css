@@ -23,11 +23,12 @@
 
 /*
  * The working line's time, from the turn's start. Pi Roam's own counts from when the line was drawn, and it draws a new
- * one after every step or notice: hidden, with ours in its place.
+ * one after every step or notice: hidden, with ours in its place. Also on a run's line that a notice cut off while its call
+ * still runs (`data-pasky-still`).
  */
 :root[data-pasky-call-durations="on"]
 	[data-pasky-turn]
-	[data-transcript-activity]:has(> [data-transcript-working])
+	:is([data-transcript-activity]:has(> [data-transcript-working]), [data-pasky-still] [data-transcript-activity])
 	> [aria-hidden]:last-child
 	> span:first-child {
 	display: none;
@@ -35,7 +36,7 @@
 
 :root[data-pasky-call-durations="on"]
 	[data-pasky-turn]
-	[data-transcript-activity]:has(> [data-transcript-working])
+	:is([data-transcript-activity]:has(> [data-transcript-working]), [data-pasky-still] [data-transcript-activity])
 	> [aria-hidden]:last-child::before {
 	content: var(--pasky-turn, "");
 	font-variant-numeric: tabular-nums;
