@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/pi-roam/v1";
+import type { LiveState } from "@earendil-works/pi-roam/v1/worker";
 import {
 	type AssistantMessage,
 	type EntryId,
@@ -211,4 +212,16 @@ it("keeps run-scoped cache miss notices alive through multi-step turns and upgra
 	track.commit({ live: { generation: { attempt: 1 } }, entries: [entry(4, nextHit)] }, 600_000, ctx);
 	track.commit({ live: {} }, 605_000, ctx);
 	assert.equal(track.status().notices[0]!.at, 520_000);
+});
+
+it("holds notices back while a tool runs, and of several warmings writes the last", () => {
+	const track = new Tracker();
+	const live = (status: string) => ({ tools: [{ callId: "a", name: "bash", status }] }) as unknown as LiveState;
+	const miss = { kind: "cacheMisses", text: "miss", at: 1 } as const;
+	const warm = (at: number) => ({ kind: "cacheWarming", text: `warm ${at}`, at }) as const;
+	assert.deepEqual(track.due([miss], live("running")), []);
+	assert.deepEqual(track.due([warm(2)], undefined), []);
+	assert.deepEqual(track.due([warm(3)], undefined), []);
+	assert.deepEqual(track.due([], live("done")), [miss, warm(3)]);
+	assert.deepEqual(track.due([warm(4)], undefined), [warm(4)]);
 });
