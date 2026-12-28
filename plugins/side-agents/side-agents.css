@@ -302,3 +302,13 @@
 	opacity: 0.65;
 	margin: 0;
 }
+
+/* The warning beside a project's name: its worktrees that uncommitted files keep from being reused. */
+.pasky-side-agent-dirty {
+	padding: 2px;
+	border: 0;
+	background: transparent;
+	color: var(--semantic-color-icon-warning, #e0a500);
+	font: inherit;
+	cursor: pointer;
+}

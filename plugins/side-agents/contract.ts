@@ -76,6 +76,8 @@ export const SideAgentRecord = obj({
 	worktreePath: str({ min: 1 }),
 	branch: str({ min: 1 }),
 	archived: bool(),
+	/** `.pi/side-agent-start.sh` has yet to succeed in the worktree: the session's worker runs it before the next turn. */
+	unprepared: opt(bool()),
 	createdAt: EpochMs,
 });
 
@@ -229,26 +231,17 @@ export const LockScanResult = obj({
 /** Result of scanning worktree locks (see `LockScanResult`). */
 export type LockScanResult = Static<typeof LockScanResult>;
 
-/** Result of `autoProvision` on `SideAgentWorker`. */
-export const AutoProvisionResult = obj({
-	provisioned: bool(),
-	record: union([SideAgentRecord, nul()]),
-	startScriptPending: bool(),
-	startScriptError: opt(str()),
-});
+/** Result of `place` on `SideAgentWorker`: `error` when the session should have a worktree and got none. */
+export const PlaceResult = obj({ record: union([SideAgentRecord, nul()]), error: opt(str()) });
 
-/** Result of `autoProvision` (see `AutoProvisionResult`). */
-export type AutoProvisionResult = Static<typeof AutoProvisionResult>;
+/** Result of `place` (see `PlaceResult`). */
+export type PlaceResult = Static<typeof PlaceResult>;
 
-/** Result of `awaitStartScript` on `SideAgentWorker`. */
-export const StartScriptResult = obj({
-	ok: bool(),
-	output: opt(str()),
-	error: opt(str()),
-});
+/** A project whose worktree pool holds free worktrees that cannot be reused because of uncommitted files. */
+export const DirtyPool = obj({ workspace: WorkspaceId, worktrees: arr(str()) });
 
-/** Result of `awaitStartScript` (see `StartScriptResult`). */
-export type StartScriptResult = Static<typeof StartScriptResult>;
+/** A project's unusable worktrees (see `DirtyPool`). */
+export type DirtyPool = Static<typeof DirtyPool>;
 
 /**
  * Side agents configuration Thing (`pasky.side-agents.tools`): seeded at Global, overridable per workspace/project.
@@ -321,17 +314,19 @@ export type SideAgentToolsId = IdOf<typeof SideAgentToolsKind>;
 export const SideAgentToolsId = str<SideAgentToolsId>();
 
 /**
- * Page-facing live directory on the server: streams all tracked side-agent records (for sidebar nesting & Cmd+K
+ * Page-facing live directory on the server: streams the active side-agent records (for sidebar nesting & Cmd+K
  * management sheet), persists the per-(person, workspace) "Side agent (worktree)" start-screen toggle, captures
  * optional branch hints from the start composer, and scans/reclaims orphan worktree locks.
  */
 export const SideAgentDirectory = sideAgentsPlugin.remote("directory", {
-	version: 1,
+	version: 2,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({}),
 	state: {
 		records: arr(SideAgentRecord),
+		/** Of each project's last allocation or scan. */
+		dirty: arr(DirtyPool),
 	},
 	methods: {
 		getToggle: method(obj({ workspace: WorkspaceId }), obj({ enabled: bool() })),
@@ -342,33 +337,39 @@ export const SideAgentDirectory = sideAgentsPlugin.remote("directory", {
 	},
 	ticks: {
 		use: {
-			gives: ["records", "getToggle", "setToggle", "setPendingHint", "inspectLocks", "reclaimLock"] as const,
+			gives: [
+				"records",
+				"dirty",
+				"getToggle",
+				"setToggle",
+				"setPendingHint",
+				"inspectLocks",
+				"reclaimLock",
+			] as const,
 		},
 	},
 });
 
 /**
  * Per-session worker remote on the server: admitted strictly for `worker:<session>` (and server).
- * Lets a session's worker read its immutable `<side_agent>` record, auto-provision a worktree if the session was
- * started from "What do you want to do?" with the Side agent toggle ON, and await slow `.pi/side-agent-start.sh` runs.
+ * The session's worker calls `place` and `prepare` before the first turn, and again on the message after a failure.
  */
 export const SideAgentWorker = sideAgentsPlugin.remote("worker", {
-	version: 3,
+	version: 4,
 	params: { session: SessionId },
 	hostAddress: () => Server(),
 	admission: obj({}),
-	state: {
-		record: union([SideAgentRecord, nul()]),
-	},
 	methods: {
-		autoProvision: method(
-			obj({
-				machine: MachineId,
-				folder: str({ min: 1 }),
-			}),
-			AutoProvisionResult,
+		/**
+		 * The session's side-agent record, once it has its worktree: a new one for a session started with the Side agent
+		 * toggle on, its own (or another) for a restored one. `null`: no side agent.
+		 */
+		place: method(
+			obj({ location: union([obj({ machine: MachineId, folder: str({ min: 1 }) }), nul()]) }),
+			PlaceResult,
 		),
-		awaitStartScript: method(obj({}), StartScriptResult),
+		/** Runs `.pi/side-agent-start.sh` unless it succeeded in this worktree already; answers what went wrong. */
+		prepare: method(obj({}), obj({ error: opt(str()) })),
 		reportRunEnd: method(RunEndReport, obj({ delivered: bool(), permanent: opt(bool()) })),
 	},
 });

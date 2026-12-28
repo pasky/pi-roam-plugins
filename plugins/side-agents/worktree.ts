@@ -56,6 +56,8 @@ export type AllocatedWorktree = {
 	readonly headCommit: string;
 	readonly reused: boolean;
 	readonly warnings: readonly string[];
+	/** Free worktrees passed over because of uncommitted files. */
+	readonly dirty: readonly string[];
 };
 
 /** Result of restoring a worktree for an unarchived side agent. */
@@ -64,7 +66,8 @@ export type RestoredWorktree = {
 	readonly branch: string;
 	readonly movedFrom?: string;
 	readonly recreatedBranch?: boolean;
-	readonly warnings: readonly string[];
+	/** Free worktrees passed over because of uncommitted files; left out when none was looked for. */
+	readonly dirty?: readonly string[];
 };
 
 /** One inspected worktree slot for the management / orphan cleanup UI. */
@@ -449,9 +452,10 @@ export async function replicateSideAgentFiles(
 }
 
 /** Candidate slot chosen by the pool scanner. */
-type SlotChoice =
+type SlotChoice = (
 	| { readonly kind: "reuse"; readonly path: string; readonly previousBranch: string }
-	| { readonly kind: "create"; readonly path: string };
+	| { readonly kind: "create"; readonly path: string }
+) & { readonly dirty: readonly string[] };
 
 /**
  * Scan `<poolParentDir>` for `<repoBasename>-agent-worktree-####` slots and choose the first reusable unlocked,
@@ -472,15 +476,13 @@ async function chooseWorktreeSlot(
 	}
 
 	const dirRes = await env.listDir(repo.poolParentDir, context);
+	if (!dirRes.ok) throw new Error(`Cannot list the worktrees in ${repo.poolParentDir}: ${dirRes.error.message}`);
 	const existingIndices = new Map<number, string>();
-	if (dirRes.ok) {
-		for (const entry of dirRes.value) {
-			const idx = parseSlotIndex(repo.repoBasename, entry.name);
-			if (idx !== undefined) {
-				existingIndices.set(idx, joinPath(repo.poolParentDir, entry.name));
-			}
-		}
+	for (const entry of dirRes.value) {
+		const idx = parseSlotIndex(repo.repoBasename, entry.name);
+		if (idx !== undefined) existingIndices.set(idx, joinPath(repo.poolParentDir, entry.name));
 	}
+	const dirty: string[] = [];
 
 	const sortedIndices = [...existingIndices.keys()].sort((a, b) => a - b);
 	for (const idx of sortedIndices) {
@@ -496,21 +498,24 @@ async function chooseWorktreeSlot(
 		if (wt !== undefined) {
 			// `git worktree lock` only stops prune/move/remove, not our reset + clean, so honor it explicitly.
 			if (wt.gitLocked) continue;
-			if (await isDirtyWorktree(env, slotPath, context)) continue;
-			return { kind: "reuse", path: canonSlot, previousBranch: wt.branch };
+			if (await isDirtyWorktree(env, slotPath, context)) {
+				dirty.push(canonSlot);
+				continue;
+			}
+			return { kind: "reuse", path: canonSlot, previousBranch: wt.branch, dirty };
 		}
 
 		// Directory exists on disk but is not a registered worktree: only reuse if completely empty.
 		const contents = await env.listDir(slotPath, context);
 		if (contents.ok && contents.value.length === 0) {
-			return { kind: "create", path: slotPath };
+			return { kind: "create", path: slotPath, dirty };
 		}
 	}
 
 	// Pick the lowest unused 1-based slot index.
 	let nextIdx = 1;
 	while (existingIndices.has(nextIdx)) nextIdx++;
-	return { kind: "create", path: joinPath(repo.poolParentDir, slotDirName(repo.repoBasename, nextIdx)) };
+	return { kind: "create", path: joinPath(repo.poolParentDir, slotDirName(repo.repoBasename, nextIdx)), dirty };
 }
 
 /**
@@ -562,11 +567,7 @@ export async function allocateWorktree(
 			await git(env, worktreePath, ["branch", "-d", slot.previousBranch], context);
 		}
 	} else {
-		// Remove empty non-worktree directory if one stood at `slot.path` so `git worktree add` succeeds.
-		const exists = await env.exists(worktreePath, context);
-		if (exists.ok && exists.value) {
-			await env.remove(worktreePath, { recursive: true, force: true }, context);
-		}
+		// An existing directory is left to git: it takes an empty one and refuses any other.
 		await gitMust(env, repo.mainRepoRoot, ["worktree", "add", "-B", branch, worktreePath, repo.headCommit], context);
 		const canon = await env.canonicalPath(worktreePath, context);
 		if (canon.ok) worktreePath = trimTrailingSlash(canon.value);
@@ -612,6 +613,7 @@ export async function allocateWorktree(
 		headCommit: repo.headCommit,
 		reused,
 		warnings,
+		dirty: slot.dirty,
 	};
 }
 
@@ -691,7 +693,6 @@ export async function restoreWorktree(
 	},
 	context: Context,
 ): Promise<RestoredWorktree> {
-	const warnings: string[] = [];
 	const lockPayload: ActiveLockPayload = {
 		agentId: params.agentId,
 		session: params.session,
@@ -707,7 +708,7 @@ export async function restoreWorktree(
 
 	// Check if original slot is still untouched on the same branch.
 	const origExists = await env.exists(params.originalWorktreePath, context);
-	if (origExists.ok && origExists.value) {
+	if (origExists.ok && origExists.value && !params.protectedWorktreePaths.has(params.originalWorktreePath)) {
 		const existingLock = await readActiveLock(env, params.originalWorktreePath, context);
 		const unlockedOrMine = existingLock === null || existingLock.session === params.session;
 		if (unlockedOrMine) {
@@ -715,7 +716,7 @@ export async function restoreWorktree(
 			if (curBranch.exitCode === 0 && curBranch.stdout.trim() === params.branch) {
 				await replicateSideAgentFiles(env, params.mainRepoRoot, params.originalWorktreePath, context);
 				await writeActiveLock(env, params.originalWorktreePath, lockPayload, context);
-				return { worktreePath: params.originalWorktreePath, branch: params.branch, warnings };
+				return { worktreePath: params.originalWorktreePath, branch: params.branch };
 			}
 		}
 	}
@@ -730,6 +731,12 @@ export async function restoreWorktree(
 	// Check if the branch is currently checked out in another registered slot that is unlocked (resume in place there!).
 	for (const wt of registered) {
 		if (wt.branch === params.branch) {
+			if (
+				parentDir(wt.path) !== trimTrailingSlash(repo.poolParentDir) ||
+				parseSlotIndex(repo.repoBasename, baseName(wt.path)) === undefined
+			) {
+				throw new Error(`Branch ${params.branch} is checked out in ${wt.path}, which is no side-agent worktree.`);
+			}
 			const existingLock = await readActiveLock(env, wt.path, context);
 			if (existingLock === null || existingLock.session === params.session) {
 				await replicateSideAgentFiles(env, repo.mainRepoRoot, wt.path, context);
@@ -738,7 +745,6 @@ export async function restoreWorktree(
 					worktreePath: wt.path,
 					branch: params.branch,
 					...(wt.path !== params.originalWorktreePath ? { movedFrom: params.originalWorktreePath } : {}),
-					warnings,
 				};
 			}
 			throw new Error(`Branch ${params.branch} is currently locked by another active session in ${wt.path}.`);
@@ -763,17 +769,12 @@ export async function restoreWorktree(
 			await gitMust(env, worktreePath, ["clean", "-fd", "-e", ".pi"], context);
 			await gitMust(env, worktreePath, ["checkout", params.branch], context);
 		} else {
-			const exists = await env.exists(worktreePath, context);
-			if (exists.ok && exists.value) await env.remove(worktreePath, { recursive: true, force: true }, context);
 			await gitMust(env, repo.mainRepoRoot, ["worktree", "add", worktreePath, params.branch], context);
 			const canon = await env.canonicalPath(worktreePath, context);
 			if (canon.ok) worktreePath = trimTrailingSlash(canon.value);
 		}
 	} else {
 		recreatedBranch = true;
-		warnings.push(
-			`Branch ${params.branch} was previously pruned; recreated from current HEAD (${repo.headCommit.slice(0, 8)}).`,
-		);
 		if (slot.kind === "reuse") {
 			await git(env, worktreePath, ["merge", "--abort"], context);
 			await git(env, worktreePath, ["rebase", "--abort"], context);
@@ -782,8 +783,6 @@ export async function restoreWorktree(
 			await gitMust(env, worktreePath, ["clean", "-fd", "-e", ".pi"], context);
 			await gitMust(env, worktreePath, ["checkout", "-B", params.branch, repo.headCommit], context);
 		} else {
-			const exists = await env.exists(worktreePath, context);
-			if (exists.ok && exists.value) await env.remove(worktreePath, { recursive: true, force: true }, context);
 			await gitMust(
 				env,
 				repo.mainRepoRoot,
@@ -803,7 +802,7 @@ export async function restoreWorktree(
 		branch: params.branch,
 		...(worktreePath !== params.originalWorktreePath ? { movedFrom: params.originalWorktreePath } : {}),
 		...(recreatedBranch ? { recreatedBranch: true } : {}),
-		warnings,
+		dirty: slot.dirty,
 	};
 }
 

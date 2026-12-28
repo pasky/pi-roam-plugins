@@ -5,7 +5,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
@@ -36,6 +36,7 @@ import {
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
 import { SideAgentDirectory, SideAgentInspect, SideAgentToolsKind } from "../contract.ts";
+import { SideAgentStore } from "../server.ts";
 import { migrateSwitches } from "../switches.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -339,20 +340,13 @@ it("auto-reports child completion to parent, supports send/status/stop/archive w
 		assert.match(toolResults[2]!.summary, /"archivedCount":1/);
 		assert.match(toolResults[2]!.summary, /not a side agent this session spawned/);
 
-		// Inspect the child record from SideAgentDirectory to check worktree lock release on archive & retake on restore.
-		const childRec = await t.host.root(async (ctx) => {
-			const dir = await ctx.get(SideAgentDirectory, {});
-			try {
-				const recs = await until(
-					withTicks(dir, "use")!.records,
-					(rows) => rows.some((r) => r.parentSession === parentSession),
-					ctx,
-				);
-				return recs.find((r) => r.parentSession === parentSession)!;
-			} finally {
-				dir.release();
-			}
-		}, context);
+		// Archiving releases the worktree's lock; the record stays, for a restore.
+		const childRecord = () =>
+			t.host.root(async (ctx) => {
+				const store = await ctx.get(SideAgentStore, {});
+				return (await store.listAll({}, ctx)).find((r) => r.parentSession === parentSession)!;
+			}, context);
+		const childRec = await childRecord();
 
 		assert.equal(childRec.agentId, "parent-2");
 		// Also verify `status` default tail size (<= 3 entries) directly via SideAgentInspect on the child once restored.
@@ -362,6 +356,11 @@ it("auto-reports child completion to parent, supports send/status/stop/archive w
 			assert.equal(existsSync(lock), present);
 		};
 		await lockBecomes(false);
+		assert.equal((await childRecord()).archived, true);
+
+		// Another agent gets the worktree meanwhile: the restored one must end up in one of its own.
+		execFileSync("git", ["-C", childRec.worktreePath, "checkout", "-q", "-b", "side-agent/other"]);
+		writeFileSync(lock, JSON.stringify({ agentId: "other", session: "other" }));
 		await t.host.root(async (ctx) => {
 			const place = await ctx.get(Workspace, { workspace: piWs });
 			try {
@@ -370,8 +369,6 @@ it("auto-reports child completion to parent, supports send/status/stop/archive w
 				place.release();
 			}
 		}, context);
-		await lockBecomes(true);
-
 		const childTail = await t.host.root(async (ctx) => {
 			const inspect = await ctx.get(SideAgentInspect, { session: childRec.session });
 			try {
@@ -384,6 +381,14 @@ it("auto-reports child completion to parent, supports send/status/stop/archive w
 			childTail.events.length > 0 && childTail.events.length <= 3,
 			`expected 1..3 events, got ${childTail.events.length}`,
 		);
+		let restored = await childRecord();
+		for (let i = 0; i < 100 && restored.archived; i++) {
+			await new Promise((r) => setTimeout(r, 50));
+			restored = await childRecord();
+		}
+		assert.equal(restored.archived, false);
+		assert.ok(restored.worktreePath.endsWith("demo-agent-worktree-0002"), restored.worktreePath);
+		assert.equal(JSON.parse(readFileSync(lock, "utf8")).session, "other");
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

@@ -6,10 +6,11 @@
 // - Hides the subtrees the person folded, and adds one element of its own to each side agent's line (before the row's
 //   link) for its badge (`rail-badge.tsx`): worktree number, agent id, fold.
 
-import { createPortal } from "@earendil-works/pi-roam/v1/web";
+import { createPortal, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { SideAgentRecord } from "./contract.ts";
+import type { DirtyPool, SideAgentRecord } from "./contract.ts";
+import { messages } from "./messages.ts";
 import { computeNestedSessionOrder, descendantsAt } from "./nesting-order.ts";
 import { RailBadge } from "./rail-badge.tsx";
 import { useFolded, useSessionRows } from "./rail-state.ts";
@@ -69,6 +70,7 @@ function applySidebarNesting(
 	bySession: ReadonlyMap<string, SideAgentRecord>,
 	parentBySession: ReadonlyMap<string, string | null>,
 	folded: ReadonlySet<string>,
+	dirty: readonly DirtyPool[],
 ): readonly BadgePlace[] {
 	const places: BadgePlace[] = [];
 	const badge = (item: HTMLElement, session: string, descendants: readonly string[]) => {
@@ -79,6 +81,11 @@ function applySidebarNesting(
 	// A pinned session stands alone: its children stay in the tree.
 	for (const item of document.querySelectorAll<HTMLElement>("[data-coding-pinned-item]"))
 		badge(item, item.getAttribute("data-coding-pinned-item")!, []);
+	for (const { workspace } of dirty)
+		for (const item of document.querySelectorAll<HTMLElement>(`[data-coding-item="${workspace}"]`)) {
+			const host = hostIn(item);
+			if (host !== undefined) places.push({ host, session: workspace, descendants: [] });
+		}
 	const levels = document.querySelectorAll<HTMLElement>("[data-coding-places] [data-coding-level]");
 	for (const levelEl of levels) {
 		const ul = levelEl.querySelector<HTMLElement>(":scope > ul, :scope > div > ul");
@@ -217,15 +224,23 @@ function applySidebarNesting(
 }
 
 /** Keeps the sidebar's side-agent nesting, folds and badges in step with `records` and the rail as it is drawn. */
-export function RailNestingController({ records }: { readonly records: readonly SideAgentRecord[] }) {
+export function RailNestingController({
+	records,
+	dirty,
+	onDirty,
+}: {
+	readonly records: readonly SideAgentRecord[];
+	readonly dirty: readonly DirtyPool[];
+	/** The warning beside a project with dirty worktrees was pressed. */
+	readonly onDirty: () => void;
+}) {
+	const { t } = useMessages(messages);
 	const { bySession, parentBySession } = useMemo(() => {
 		const by = new Map<string, SideAgentRecord>();
 		const parents = new Map<string, string | null>();
 		for (const rec of records) {
-			if (!rec.archived) {
-				by.set(rec.session, rec);
-				parents.set(rec.session, rec.parentSession);
-			}
+			by.set(rec.session, rec);
+			parents.set(rec.session, rec.parentSession);
 		}
 		return { bySession: by, parentBySession: parents };
 	}, [records]);
@@ -249,7 +264,7 @@ export function RailNestingController({ records }: { readonly records: readonly 
 		let raf = 0;
 		const run = () => {
 			raf = 0;
-			const found = applySidebarNesting(bySession, parentBySession, folded);
+			const found = applySidebarNesting(bySession, parentBySession, folded, dirty);
 			setPlaces((now) => (samePlaces(now, found) ? now : found));
 		};
 		run();
@@ -261,7 +276,7 @@ export function RailNestingController({ records }: { readonly records: readonly 
 			observer.disconnect();
 			if (raf !== 0) cancelAnimationFrame(raf);
 		};
-	}, [bySession, parentBySession, folded]);
+	}, [bySession, parentBySession, folded, dirty]);
 	useEffect(
 		() => () => {
 			for (const host of document.querySelectorAll(`[${HOST}]`)) host.remove();
@@ -276,6 +291,17 @@ export function RailNestingController({ records }: { readonly records: readonly 
 		[setFolded],
 	);
 	return places.map(({ host, session, descendants }) => {
+		const pool = dirty.find(({ workspace }) => workspace === session);
+		if (pool !== undefined) {
+			const label = t("dirtyWorktrees", pool.worktrees.map((path) => `⎇${worktreeSlotNumber(path)}`).join(", "));
+			return createPortal(
+				<button aria-label={label} className="pasky-side-agent-dirty" onClick={onDirty} title={label} type="button">
+					⚠
+				</button>,
+				host,
+				session,
+			);
+		}
 		const record = bySession.get(session);
 		return createPortal(
 			<RailBadge

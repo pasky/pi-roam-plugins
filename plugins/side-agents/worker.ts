@@ -8,9 +8,8 @@
 //   (soft integration: no hard plugin dependency required).
 // - Contributes a prompt-cache-safe `<side_agent>` prompt section containing ONLY immutable birth facts for side-agent
 //   sessions (branch, worktree, parentRepo/parentBranch, finish workflow, and parent session ID).
-// - Auto-provisions worktrees inside `ready()` for brand-new sessions started from "What do you want to do?" with the
-//   Side agent toggle ON (fail-fast bounded, never retried on error), and awaits slow `.pi/side-agent-start.sh` scripts
-//   in `beforeRequest` (avoiding READY_MS cap).
+// - Before a side agent's first turn (new, spawned or restored) gets its worktree and runs `.pi/side-agent-start.sh`,
+//   however long that takes; when it fails, blocks the agent's tools with the error until a message's retry succeeds.
 
 import {
 	AssistantEntry,
@@ -35,13 +34,12 @@ import {
 	opt,
 	type PiRoamPrincipal,
 	PluginError,
+	type Reference,
 	reportError,
 	SessionId,
 	str,
 	type ThingId,
 	until,
-	untilAborted,
-	withAbortSignal,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { conversationId, inputAuthor, MANAGE, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
@@ -54,6 +52,7 @@ import {
 	type PromptSection,
 	type RunEnd,
 	type RunEndApi,
+	ToolTask,
 	WorkerRuntime,
 } from "@earendil-works/pi-roam/v1/worker";
 import {
@@ -100,7 +99,6 @@ const SIDE_AGENTS_INSTRUCTIONS =
 	"Use status for recent transcript entries, stop to interrupt, archive when done.";
 
 const MODES_KIND_NAME = "pasky.modes.modes";
-const AUTO_PROVISION_TIMEOUT_MS = 7_500;
 const DEFAULT_TAIL_ENTRIES = 3;
 const MAX_EVENT_CHARS = 500;
 const MAX_ERROR_EVENT_CHARS = 300;
@@ -230,7 +228,7 @@ function formatSideAgentSection(record: SideAgentRecord): string {
 		"You are a side-agent session working in an isolated git worktree.",
 		`- Agent ID: ${record.agentId}`,
 		`- Branch: ${record.branch}`,
-		`- Worktree: ${record.worktreePath}`,
+		`- Worktree: ${record.worktreePath} (another one than before if this session was archived meanwhile: never use an earlier one's paths)`,
 		`- Depth: ${record.depth}`,
 		`- Main repo: ${record.repoRoot}`,
 	];
@@ -277,7 +275,7 @@ function sideAgentTools(held: Held): readonly CodeModeTool[] {
 			name: agentTool(SideAgentToolsKind.name, "start"),
 			description:
 				"Spawns a new side-agent session in an isolated git worktree branched from committed HEAD (branch `side-agent/<branchHint>`, " +
-				"fresh context without parent conversation history or uncommitted changes), runs `.pi/side-agent-start.sh` if present, and sends `description`. " +
+				"fresh context without parent conversation history or uncommitted changes), and sends `description`; `.pi/side-agent-start.sh` runs before its first turn. " +
 				"Answers as soon as kickoff is submitted; the child's final answer, error, or stop is delivered back to you automatically. " +
 				"Returns `{ session, agentId, depth, worktreePath, branch, parentBranch, warnings }`.",
 			parameters: obj({
@@ -442,22 +440,6 @@ function uncancelled(context: Context): Context {
 	};
 }
 
-/** Run `fn` with a bounded timeout joined to `parent` context so worker init/turns never stall indefinitely. */
-async function withBoundedTimeout<T>(parent: Context, ms: number, fn: (ctx: Context) => Promise<T>): Promise<T> {
-	const controller = new AbortController();
-	const onParentAbort = () => controller.abort(parent.abortSignal?.reason);
-	if (parent.abortSignal?.aborted) controller.abort(parent.abortSignal.reason);
-	else parent.abortSignal?.addEventListener("abort", onParentAbort, { once: true });
-
-	const timer = setTimeout(() => controller.abort(new Error(`side-agents: timed out after ${ms}ms`)), ms);
-	try {
-		return await fn(withAbortSignal(controller.signal, parent));
-	} finally {
-		clearTimeout(timer);
-		parent.abortSignal?.removeEventListener("abort", onParentAbort);
-	}
-}
-
 export default defineFacet((host) => {
 	// Server-only transcript-tail inspection remote for `status`.
 	host.serve(
@@ -555,91 +537,71 @@ export default defineFacet((host) => {
 		const held = part.registry(HeldThings);
 		const settings = part.registry(SessionSettings);
 
-		/** Immutable birth record for this session once known (`null` for non-side-agent sessions). */
-		let cachedRecord: SideAgentRecord | null | undefined;
-		let startScriptPending = false;
-		let startScriptError: string | undefined;
-		let provisionDone: Promise<void> | undefined;
+		/** This session's record once known (`null`: no side agent). */
+		let cachedRecord: SideAgentRecord | null = null;
+		/** Why the worktree isn't ready: the agent's tools are blocked with it, and the next message tries again. */
+		let failure: string | undefined;
+		let placed: Promise<void> | undefined;
+		let prepared: Promise<void> | undefined;
 
-		/** Read this session's `SideAgentRecord` (and trigger manual auto-provisioning once on fresh sessions). */
-		const ensureProvisioned = (context: Context): Promise<void> => {
-			// Shared by every caller, so it outlives each one's cancellation: a `ready()` cancelled as the parts change during
-			// startup would otherwise leave the session without its worktree for good.
-			provisionDone ??= withBoundedTimeout(uncancelled(context), AUTO_PROVISION_TIMEOUT_MS, async (bounded) => {
+		const onServer = <T>(
+			fn: (remote: Reference<typeof SideAgentWorker>, ctx: Ctx<PiRoamPrincipal>) => Promise<T>,
+			context: Context,
+		): Promise<T> =>
+			chord(async (ctx) => {
+				const remote = await ctx.get(SideAgentWorker, { session: runtime.value.session });
 				try {
-					const session = runtime.value.session;
-					const current = await until(settings, (v) => v !== undefined, bounded);
-					if (current === null || current === undefined || !current.known || current.ended) {
-						cachedRecord = null;
-						return;
-					}
-					await chord(async (ctx) => {
-						const remote = await ctx.get(SideAgentWorker, { session });
-						try {
-							const existing = await until(remote.record, (v) => v !== undefined, ctx);
-							if (existing !== null) {
-								cachedRecord = existing;
-								return;
-							}
-							if (current.location === null) {
-								cachedRecord = null;
-								return;
-							}
-							const res = await remote.autoProvision(
-								{
-									machine: current.location.machine as never,
-									folder: current.location.folder,
-								},
-								ctx,
-							);
-							cachedRecord = res.record;
-							startScriptPending = res.startScriptPending;
-							startScriptError = res.startScriptError;
-						} finally {
-							remote.release();
-						}
-					}, bounded);
-				} catch (error) {
-					// Fail fast and mark null so we NEVER stall subsequent LLM turns if the server endpoint is unavailable.
-					cachedRecord = null;
-					reportError("side-agents: worker auto-provision failed", error, BACKGROUND_CONTEXT);
-				}
-			});
-			return awaitWithContext(provisionDone, context);
-		};
-
-		// Keep `cachedRecord` warm if a record appears while the worker is live (e.g. restore).
-		part.onLive(async (ctx) => {
-			try {
-				const session = runtime.value.session;
-				const remote = await ctx.get(SideAgentWorker, { session });
-				const watch = await remote.record.watch(ctx);
-				try {
-					const apply = (val: SideAgentRecord | null) => {
-						if (val !== null) cachedRecord = val;
-					};
-					watch.start(async (call) => {
-						if (call.kind === "value") apply(call.value);
-					});
-					apply(watch.value);
-					await untilAborted(ctx);
+					return await fn(remote, ctx);
 				} finally {
-					await watch.stop();
 					remote.release();
 				}
-			} catch (error) {
-				if (!ctx.abortSignal?.aborted) {
-					reportError("side-agents: worker record watch failed", error, BACKGROUND_CONTEXT);
-				}
-			}
-		});
+			}, context);
 
-		// Cache-safe `<side_agent>` prompt section + `beforeRequest` hook awaiting slow start scripts.
+		/**
+		 * Gets a side agent's session its worktree. Shared by every caller, so it outlives each one's cancellation: a
+		 * `ready()` cancelled as the parts change during startup would otherwise leave the session without one.
+		 */
+		const place = (context: Context): Promise<void> => {
+			const run = async (shared: Context) => {
+				try {
+					const current = await until(settings, (v) => v !== undefined, shared);
+					if (!current?.known || current.ended) return;
+					const res = await onServer((remote, ctx) => remote.place({ location: current.location }, ctx), shared);
+					cachedRecord = res.record;
+					failure = res.error;
+				} catch (error) {
+					reportError("side-agents: asking for this session's worktree failed", error, BACKGROUND_CONTEXT);
+					// No answer is not a "no": the next call asks again.
+					placed = undefined;
+					prepared = undefined;
+				}
+			};
+			placed ??= run(uncancelled(context));
+			return awaitWithContext(placed, context);
+		};
+
+		/** Waits, as long as it takes, until the worktree is there and its start script ran. */
+		const setUp = (context: Context): Promise<void> => {
+			const run = async (shared: Context) => {
+				await place(shared);
+				if (failure !== undefined || cachedRecord?.unprepared !== true) return;
+				try {
+					failure = (await onServer((remote, ctx) => remote.prepare({}, ctx), shared)).error;
+				} catch (error) {
+					failure = error instanceof Error ? error.message : String(error);
+				}
+			};
+			prepared ??= run(uncancelled(context));
+			return awaitWithContext(prepared, context);
+		};
+
+		// Rendered as a turn's request is prepared: what holds the turn back until the worktree is ready. (Pi waits for
+		// `ready()` 10 s at most, and skips a `beforeRequest` that throws.)
 		const section: PromptSection = {
 			key: "side_agent",
-			render: () => {
-				if (cachedRecord == null) return undefined;
-				return formatSideAgentSection(cachedRecord);
+			render: async (_input, context) => {
+				await setUp(context);
+				return cachedRecord === null ? undefined : formatSideAgentSection(cachedRecord);
 			},
 		};
 
@@ -648,45 +610,25 @@ export default defineFacet((host) => {
 				name: sideAgentsPlugin.id("context"),
 				sections: [section],
 				hooks: [
-					hook(GenerationTask, {
-						beforeRequest: async (_request, _api, context) => {
-							if (cachedRecord === undefined) {
-								await ensureProvisioned(context);
-							}
-							if (startScriptPending) {
-								const session = runtime.value.session;
-								try {
-									const res = await chord(async (ctx) => {
-										const remote = await ctx.get(SideAgentWorker, { session });
-										try {
-											return await remote.awaitStartScript({}, ctx);
-										} finally {
-											remote.release();
-										}
-									}, context);
-									if (!res.ok) startScriptError = res.error;
-								} catch (error) {
-									if (!context.abortSignal?.aborted) {
-										reportError("side-agents: awaiting start script failed", error, BACKGROUND_CONTEXT);
-									}
-								} finally {
-									startScriptPending = false;
-								}
-							}
-							if (startScriptError !== undefined) {
-								const msg = startScriptError;
-								startScriptError = undefined;
-								reportError("side-agents: .pi/side-agent-start.sh failed", new Error(msg), BACKGROUND_CONTEXT);
-							}
-							return undefined;
+					hook(ToolTask, {
+						beforeTool: async (_call, _api, context) => {
+							await setUp(context);
+							if (failure === undefined) return undefined;
+							return {
+								block: `This side agent's worktree could not be set up, so its tools are blocked. End your turn and report this error; the next message tries the setup again.\n\n${failure}`,
+							};
 						},
+					}),
+					hook(GenerationTask, {
 						onRunEnd: async (end: RunEnd, api: RunEndApi, context: Context) => {
 							try {
-								if (cachedRecord === undefined) {
-									await ensureProvisioned(context);
+								if (failure !== undefined) {
+									failure = undefined;
+									placed = undefined;
+									prepared = undefined;
 								}
 								const record = cachedRecord;
-								if (record == null || record.parentSession === null) return;
+								if (record === null || record.parentSession === null) return;
 
 								// Only auto-report the side agent's main conversation (not subagents spawned inside it).
 								const current = settings.value;
@@ -700,14 +642,16 @@ export default defineFacet((host) => {
 									end.last !== undefined
 										? { minEntryId: end.first, maxEntryId: end.last, order: "ascending" as const }
 										: { minEntryId: end.first, order: "ascending" as const };
-								const runPage = await api.entries(runQuery, 30, undefined, context);
-								const hasParentInput = runPage.items.some((entry) => {
+								let page = await api.entries(runQuery, 100, undefined, context);
+								const fromParent = (entry: RawEntry) => {
 									const author = inputAuthor(entry);
 									return author?.kind === "agent" && author.session === record.parentSession;
-								});
-								if (!hasParentInput) return;
+								};
+								while (!page.items.some(fromParent)) {
+									if (page.next === undefined) return;
+									page = await api.entries(runQuery, 100, page.next, context);
+								}
 
-								const session = runtime.value.session;
 								const payload =
 									end.kind === "answered"
 										? await (async () => {
@@ -756,14 +700,7 @@ export default defineFacet((host) => {
 										if (context.abortSignal?.aborted) return;
 									}
 									try {
-										const res = await chord(async (ctx) => {
-											const remote = await ctx.get(SideAgentWorker, { session });
-											try {
-												return await remote.reportRunEnd(payload, ctx);
-											} finally {
-												remote.release();
-											}
-										}, context);
+										const res = await onServer((remote, ctx) => remote.reportRunEnd(payload, ctx), context);
 										if (res.delivered || res.permanent) return;
 									} catch (error) {
 										if (attempt === REPORT_RETRY_DELAYS_MS.length - 1) throw error;
@@ -793,7 +730,7 @@ export default defineFacet((host) => {
 			nearestNow = nearest?.thing;
 			const use = nearest === undefined ? undefined : withTicks(nearest.ref, "use");
 			if (nearest === undefined || use === undefined) {
-				return { ready: (context) => ensureProvisioned(context) };
+				return { ready: place };
 			}
 			const off = use.disabled.value;
 			return {
@@ -804,7 +741,7 @@ export default defineFacet((host) => {
 				again: againWhen([use.disabled], (now) =>
 					[...SIDE_AGENT_SWITCHES, MANAGE].filter((name) => now.includes(name as never)).join(","),
 				),
-				ready: (context) => ensureProvisioned(context),
+				ready: place,
 			};
 		});
 

@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	existsSync,
+	lstatSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -389,6 +399,61 @@ test("spawning from a project that is itself a linked git worktree uses that pro
 		);
 		assert.equal(boot.ok, true);
 		assert.equal(boot.output, `muaddib-boot:${muaddib}:check-bot`);
+	} finally {
+		cleanup();
+	}
+});
+
+test("never deletes an existing directory, and restores no agent into a checkout outside the pool", async () => {
+	const { repo, cleanup } = makeTempRepo("demo");
+	try {
+		const env = new NodeExecutionEnv({ cwd: repo });
+		const ctx = BACKGROUND_CONTEXT;
+		const repoCtx = (await resolveRepoContext(env, repo, ctx))!;
+		const slot1 = join(repo, "..", slotDirName("demo", 1));
+		mkdirSync(slot1);
+		writeFileSync(join(slot1, "work.txt"), "unsaved");
+		const common = {
+			session: "s" as SessionId,
+			parentSession: null,
+			parentAgentId: null,
+			depth: 1,
+			parentBranch: "",
+		};
+		const none = { existingAgentIds: new Set<string>(), protectedWorktreePaths: new Set<string>() };
+
+		// The pool cannot be listed: every slot looks free.
+		const blind = new Proxy(env, {
+			get: (target, key) =>
+				key === "listDir"
+					? async () => ({ ok: false, error: new Error("unreadable") })
+					: typeof Reflect.get(target, key) === "function"
+						? Reflect.get(target, key).bind(target)
+						: Reflect.get(target, key),
+		});
+		await assert.rejects(
+			allocateWorktree(blind, { repo: repoCtx, hint: "x", ...common, ...none }, ctx),
+			/unreadable/,
+		);
+		assert.equal(readFileSync(join(slot1, "work.txt"), "utf8"), "unsaved");
+
+		runGit(repo, ["checkout", "-q", "-b", "side-agent/mine"]);
+		await assert.rejects(
+			restoreWorktree(
+				env,
+				{
+					...common,
+					...none,
+					mainRepoRoot: repo,
+					originalWorktreePath: join(repo, "..", slotDirName("demo", 7)),
+					branch: "side-agent/mine",
+					agentId: "mine",
+					parentRepo: repo,
+				},
+				ctx,
+			),
+			/no side-agent worktree/,
+		);
 	} finally {
 		cleanup();
 	}

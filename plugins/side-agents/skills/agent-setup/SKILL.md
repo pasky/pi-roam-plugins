@@ -155,6 +155,8 @@ acquire_lock() {
   started=$(date +%s)
   while true; do
     if ( set -o noclobber; printf '%s\n' "$payload" > "$LOCK_FILE" ) 2>/dev/null; then
+      # Only from here on is the lock ours to remove.
+      trap release_lock EXIT
       return 0
     fi
     elapsed=$(( $(date +%s) - started ))
@@ -181,9 +183,8 @@ acquire_lock() {
 
 release_lock() {
   rm -f "$LOCK_FILE" || true
+  trap - EXIT
 }
-
-trap 'release_lock' EXIT
 
 while true; do
   echo "[side-agent-finish] Reconciling child branch: git rebase $MAIN_BRANCH"

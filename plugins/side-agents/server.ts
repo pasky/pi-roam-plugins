@@ -15,6 +15,7 @@
 import {
 	allow,
 	arr,
+	awaitWithContext,
 	BACKGROUND_CONTEXT,
 	bool,
 	type Caller,
@@ -34,6 +35,7 @@ import {
 	method,
 	nul,
 	obj,
+	opt,
 	PI_WORKSPACE,
 	type PiRoamPrincipal,
 	PluginError,
@@ -49,7 +51,7 @@ import {
 	until,
 	untilAborted,
 	Workspace,
-	type WorkspaceId,
+	WorkspaceId,
 	withCancel,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
@@ -85,9 +87,10 @@ import {
 } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	type ArchiveResult,
-	type AutoProvisionResult,
+	DirtyPool,
 	type ListResult,
 	MAX_AGENT_DEPTH,
+	type PlaceResult,
 	type RunEndReport,
 	type SendResult,
 	SIDE_AGENT_SWITCHES,
@@ -101,7 +104,6 @@ import {
 	SideAgentToolsKind,
 	SideAgentWorker,
 	type StartResult,
-	type StartScriptResult,
 	type StatusEvent,
 	type StatusResult,
 	type StopResult,
@@ -123,7 +125,6 @@ import {
 const KNOWN_SWITCHES = [...SIDE_AGENT_SWITCHES, MANAGE] as const;
 const inKindOrder = (names: readonly string[]) => KNOWN_SWITCHES.filter((name) => names.includes(name));
 
-const START_SCRIPT_FAST_WAIT_MS = 5_000;
 const HINT_TTL_MS = 30_000;
 const STATUS_INSPECT_TIMEOUT_MS = 5_000;
 const DEFAULT_STATUS_ENTRIES = 3;
@@ -249,8 +250,17 @@ const AgentsTable = sideAgentsPlugin.table("agents", {
 	columns: {
 		session: SessionId,
 		record: json(SideAgentRecord, { version: 1 }),
+		/** The record's own, for the query of the active ones. */
+		archived: bool({ default: false }),
 	},
 	key: ["session"],
+});
+
+/** Chord SQLite table of each project's worktrees that its last allocation or scan found unusable (`DirtyPool`). */
+const DirtyTable = sideAgentsPlugin.table("dirty", {
+	version: 1,
+	columns: { workspace: WorkspaceId, worktrees: json(arr(str()), { version: 1 }) },
+	key: ["workspace"],
 });
 
 /** Chord SQLite table of per-(person, workspace) start-screen "Side agent (worktree)" toggles. */
@@ -269,15 +279,18 @@ export const SideAgentStore = sideAgentsPlugin.local("store", {
 	params: {},
 	members: {
 		agents: queries(SideAgentRecord, {
-			all: obj({}),
-			one: obj({ session: SessionId }),
+			active: obj({}),
 		}),
+		dirty: queries(DirtyPool, { all: obj({}) }),
 		listAll: method(obj({}), arr(SideAgentRecord)),
 		getOne: method(obj({ session: SessionId }), union([SideAgentRecord, nul()])),
 		putAgent: method(obj({ record: SideAgentRecord }), SideAgentRecord),
 		removeAgent: method(obj({ session: SessionId })),
-		setArchived: method(obj({ session: SessionId, archived: bool() })),
-		updateWorktree: method(obj({ session: SessionId, worktreePath: str() })),
+		/** Changes the fields given of a record that is still there. */
+		change: method(
+			obj({ session: SessionId, archived: opt(bool()), unprepared: opt(bool()), worktreePath: opt(str()) }),
+		),
+		setDirty: method(DirtyPool),
 		getToggle: method(obj({ key: str() }), obj({ enabled: bool() })),
 		setToggle: method(obj({ key: str(), enabled: bool() }), obj({ enabled: bool() })),
 	},
@@ -305,18 +318,17 @@ async function withRepoLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
 	}
 }
 
-/** In-flight `.pi/side-agent-start.sh` promises for auto-provisioned sessions. */
-const pendingStartScripts = new Map<SessionId, Promise<StartScriptResult>>();
+/** Runs of `.pi/side-agent-start.sh` under way: a worker started meanwhile waits for the same one. */
+const startScripts = new Map<SessionId, Promise<{ readonly error?: string }>>();
+
+/** Sessions that should have got a worktree and didn't: the next message tries again, though they answered since. */
+const owedWorktree = new Set<SessionId>();
 
 /** Messages submitted on the start screen, kept briefly to name their side agents (`${person}:${workspace}`). */
 const pendingHints = new Map<string, { readonly hint: string; readonly at: number }>();
 
-/** Sessions already evaluated by `autoProvision` and determined not to be side agents. */
-const skippedAutoProvision = new Set<SessionId>();
-
-/** Worktree paths and sessions currently running `.pi/side-agent-start.sh` / kickoff outside `withRepoLock`. */
-const provisioningSlots = new Set<string>();
-const provisioningSessions = new Set<SessionId>();
+/** Sessions already evaluated by `place` and determined not to be side agents. */
+const notSideAgents = new Set<SessionId>();
 
 /** Consume a recently submitted message for `(person, workspace)` if within TTL. */
 function takePendingHint(person: string, workspace: WorkspaceId): string | undefined {
@@ -414,7 +426,9 @@ async function moveSessionLocation(
 		if (answer === null) throw new Error(`Session ${session} has no live agent thing`);
 		const agent = await root.get(AgentKind.contract, { workspace: session, thing: answer.agentThing });
 		try {
-			await withTicks(agent, "configure")!.moveLocation({ location }, root);
+			// The main conversation's own folder, once it has one, goes before the session's: this sets both.
+			const conversation = (await until(agent.main, (key) => key !== null, root))!;
+			await withTicks(agent, "configure")!.moveLocation({ conversation, location }, root);
 		} finally {
 			agent.release();
 		}
@@ -435,15 +449,10 @@ async function readOneRecord(session: SessionId, root: Ctx<PiRoamPrincipal>): Pr
 	return store.getOne({ session }, root);
 }
 
-/** Compute the set of worktree paths that must not be recycled (active nested parents + slots mid-provisioning). */
-function protectedParentPaths(records: readonly SideAgentRecord[]): Set<string> {
-	const protectedSet = new Set<string>(provisioningSlots);
-	for (const rec of records) {
-		if (!rec.archived && rec.depth >= 2) {
-			protectedSet.add(rec.parentRepo);
-		}
-	}
-	return protectedSet;
+/** The worktrees active side agents work in (their lock files may be gone) or will merge into. */
+function pathsInUse(records: readonly SideAgentRecord[]): Set<string> {
+	const active = records.filter((rec) => !rec.archived);
+	return new Set(active.flatMap((rec) => (rec.depth >= 2 ? [rec.worktreePath, rec.parentRepo] : [rec.worktreePath])));
 }
 
 /** Resolve a `MachineHost` for `(workspace, machine)` as the server. */
@@ -466,22 +475,6 @@ async function reachHostOrThrow(
 
 /** Enrich a `SideAgentRecord` with its current workspace name and run state. */
 async function enrichRecord(record: SideAgentRecord, root: Ctx<PiRoamPrincipal>): Promise<SideAgentInfo> {
-	if (record.archived) {
-		return {
-			session: record.session,
-			name: record.agentId,
-			agentId: record.agentId,
-			parentSession: record.parentSession,
-			parentAgentId: record.parentAgentId,
-			depth: record.depth,
-			worktreePath: record.worktreePath,
-			branch: record.branch,
-			parentBranch: record.parentBranch,
-			state: "archived",
-			archived: true,
-			createdAt: record.createdAt,
-		};
-	}
 	const live = await readLiveWorkspace(record.session, root);
 	if (live === null) {
 		return {
@@ -530,15 +523,19 @@ export default defineFacet((host, self) => {
 	host.serve(SideAgentStore, (_params, own) => {
 		const agents = own.table(AgentsTable);
 		const toggles = own.table(TogglesTable);
+		const dirty = own.table(DirtyTable);
 		return {
 			agents: own.queries(
 				agents,
 				{ reads: ["record"], map: ({ record }) => record },
 				{
-					all: (_args: Record<string, never>) => query(AgentsTable),
-					one: ({ session }: { session: SessionId }) =>
-						query(AgentsTable).where((row) => eq(row.session, session)),
+					active: (_args: Record<string, never>) => query(AgentsTable).where((row) => eq(row.archived, false)),
 				},
+			),
+			dirty: own.queries(
+				dirty,
+				{ reads: ["workspace", "worktrees"], map: (row) => row },
+				{ all: (_args: Record<string, never>) => query(DirtyTable) },
 			),
 			listAll: (_args, ctx) =>
 				own.tx(async (tx) => {
@@ -555,7 +552,7 @@ export default defineFacet((host, self) => {
 				}, ctx),
 			putAgent: ({ record }, ctx) =>
 				own.tx(async (tx) => {
-					tx.put(agents, { session: record.session, record });
+					tx.put(agents, { session: record.session, record, archived: record.archived });
 					return record;
 				}, ctx),
 			removeAgent: ({ session }, ctx) =>
@@ -563,20 +560,18 @@ export default defineFacet((host, self) => {
 					tx.delete(agents, { session });
 					return null;
 				}, ctx),
-			setArchived: ({ session, archived }, ctx) =>
+			change: ({ session, ...changes }, ctx) =>
 				own.tx(async (tx) => {
 					const existing = await tx.get(agents, { session });
-					if (existing !== undefined && existing.record.archived !== archived) {
-						tx.put(agents, { session, record: { ...existing.record, archived } });
-					}
+					if (existing === undefined) return null;
+					const record = { ...existing.record, ...changes };
+					tx.put(agents, { session, record, archived: record.archived });
 					return null;
 				}, ctx),
-			updateWorktree: ({ session, worktreePath }, ctx) =>
+			setDirty: ({ workspace, worktrees }, ctx) =>
 				own.tx(async (tx) => {
-					const existing = await tx.get(agents, { session });
-					if (existing !== undefined && existing.record.worktreePath !== worktreePath) {
-						tx.put(agents, { session, record: { ...existing.record, worktreePath } });
-					}
+					if (worktrees.length === 0) tx.delete(dirty, { workspace });
+					else tx.put(dirty, { workspace, worktrees });
 					return null;
 				}, ctx),
 			getToggle: ({ key }, ctx) =>
@@ -594,8 +589,8 @@ export default defineFacet((host, self) => {
 
 	// 2) Permanent session removal cleanup: release worktree lock and remove record.
 	self.contribute(SessionRemoved, async (session, ctx) => {
-		pendingStartScripts.delete(session);
-		skippedAutoProvision.delete(session);
+		owedWorktree.delete(session);
+		notSideAgents.delete(session);
 		const record = await readOneRecord(session, ctx);
 		if (record === null) return;
 		// Best-effort lock release; we can reach the machine via MachineConnections from a runtime lookup if needed.
@@ -679,9 +674,7 @@ export default defineFacet((host, self) => {
 						const parentBranch = depth >= 2 ? (parentRecord?.branch ?? repo.currentBranch) : "";
 						const chosenModel = model ?? parentAgent.model ?? undefined;
 
-						// Hold the repo lock only while allocating the slot, creating the workspace, writing the lock, and storing the record
-						// so parallel `start` calls run `.pi/side-agent-start.sh` concurrently. Reserve the slot in `provisioningSlots`
-						// until bootstrap & kickoff finish so no archive/reallocation can recycle it mid-bootstrap.
+						// The child's worker runs `.pi/side-agent-start.sh` before its first turn (`prepare`), outside the repo lock.
 						const { childSession, record, allocWarnings } = await withRepoLock(
 							`${machine}:${repo.mainRepoRoot}`,
 							async () => {
@@ -692,7 +685,7 @@ export default defineFacet((host, self) => {
 										.filter((r) => r.repoRoot === repo.mainRepoRoot)
 										.map((r) => r.agentId.toLowerCase()),
 								]);
-								const protectedPaths = protectedParentPaths(allRecords);
+								const protectedPaths = pathsInUse(allRecords);
 
 								const allocated = await allocateWorktree(
 									machineHost.env,
@@ -755,6 +748,7 @@ export default defineFacet((host, self) => {
 									worktreePath: allocated.worktreePath,
 									branch: allocated.branch,
 									archived: false,
+									unprepared: true,
 									createdAt: now,
 								};
 
@@ -778,9 +772,7 @@ export default defineFacet((host, self) => {
 								);
 								const store = await root.get(SideAgentStore, {});
 								await store.putAgent({ record: createdRecord }, root);
-
-								provisioningSlots.add(createdRecord.worktreePath);
-								provisioningSessions.add(createdSession);
+								await store.setDirty({ workspace: parentWorkspace, worktrees: [...allocated.dirty] }, root);
 
 								return {
 									childSession: createdSession,
@@ -790,66 +782,36 @@ export default defineFacet((host, self) => {
 							},
 						);
 
+						// Ensure the child's agent-to-agent inbox is open for compatibility with peer A2A workflows.
 						try {
-							// Ensure the child's agent-to-agent inbox is open for compatibility with peer A2A workflows.
-							try {
-								await setSessionInbox(childSession, "open", root);
-							} catch (error) {
-								reportError("side-agents: failed to open child a2a inbox", error, root);
-							}
-
-							// Run `.pi/side-agent-start.sh` before kicking off the child LLM.
-							const startScript = await runStartScript(
-								machineHost.env,
+							await setSessionInbox(childSession, "open", root);
+						} catch (error) {
+							reportError("side-agents: failed to open child a2a inbox", error, root);
+						}
+						const control = await root.get(SessionControl, { session: childSession });
+						try {
+							await control.send(
 								{
-									mainRepoRoot: record.repoRoot,
-									parentRepo: record.parentRepo,
-									parentBranch: record.parentBranch,
-									worktreePath: record.worktreePath,
-									agentId: record.agentId,
-									depth,
+									text: description,
+									requestId: `side-agent-kickoff:${childSession}:${uuidv7()}`,
+									author: { kind: "agent", session: parentSession, name: parentWs.name },
+									whenBusy: "followUp",
 								},
 								root,
 							);
-							const warnings = [...allocWarnings];
-							if (!startScript.ok) {
-								warnings.push(startScript.error ?? ".pi/side-agent-start.sh failed");
-							}
-
-							// Recheck liveness before kickoff in case the child was archived/removed while bootstrap ran.
-							const stillLive = await readLiveWorkspace(childSession, root);
-							if (stillLive !== null) {
-								const control = await root.get(SessionControl, { session: childSession });
-								try {
-									await control.send(
-										{
-											text: description,
-											requestId: `side-agent-kickoff:${childSession}:${uuidv7()}`,
-											author: { kind: "agent", session: parentSession, name: parentWs.name },
-											whenBusy: "followUp",
-										},
-										root,
-									);
-								} finally {
-									control.release();
-								}
-							} else {
-								warnings.push("Child session was archived or removed before kickoff could be delivered.");
-							}
-
-							return {
-								session: childSession,
-								agentId: record.agentId,
-								depth,
-								worktreePath: record.worktreePath,
-								branch: record.branch,
-								parentBranch: record.parentBranch,
-								warnings,
-							};
 						} finally {
-							provisioningSlots.delete(record.worktreePath);
-							provisioningSessions.delete(childSession);
+							control.release();
 						}
+
+						return {
+							session: childSession,
+							agentId: record.agentId,
+							depth,
+							worktreePath: record.worktreePath,
+							branch: record.branch,
+							parentBranch: record.parentBranch,
+							warnings: [...allocWarnings],
+						};
 					}, ctx);
 				},
 
@@ -974,7 +936,7 @@ export default defineFacet((host, self) => {
 					ensureSwitchOn("list");
 					return runtime.value.host.root(async (root) => {
 						await ensureNearestInEffect(callerSession, thing, root);
-						const allRecords = await readAllRecords(root);
+						const allRecords = (await readAllRecords(root)).filter((r) => !r.archived);
 						const selfRec = allRecords.find((r) => r.session === callerSession) ?? null;
 
 						// Scope `all` to the same repository (if self is a side agent) or same workspace.
@@ -1020,8 +982,6 @@ export default defineFacet((host, self) => {
 							const live = await readLiveWorkspace(session, root);
 							if (live === null) {
 								archived.push(session);
-							} else if (provisioningSessions.has(session)) {
-								refused.push({ session, reason: "still provisioning: wait for startup to finish first" });
 							} else if (live.summary?.run === "busy" || (live.summary?.busy ?? 0) > 0) {
 								refused.push({ session, reason: "still busy: stop it or wait for it first" });
 							} else if (live.parent === null) {
@@ -1053,7 +1013,8 @@ export default defineFacet((host, self) => {
 			const store = own.get(SideAgentStore, {});
 			const runtime = own.registry(ServerRuntime);
 			const connections = own.registry(MachineConnections);
-			const allQuery = own.liveQuery(store.agents.all, {}, { first: 500 });
+			const activeQuery = own.liveQuery(store.agents.active, {}, { first: 500 });
+			const dirtyQuery = own.liveQuery(store.dirty.all, {}, { first: 500 });
 
 			const personOf = (ctx: Ctx<PiRoamPrincipal>): string => {
 				const p = ctx.principal as PiRoamPrincipal;
@@ -1062,7 +1023,9 @@ export default defineFacet((host, self) => {
 			};
 
 			return {
-				records: () => own.derive([allQuery], ([page]) => [...page.rows].sort((a, b) => b.createdAt - a.createdAt)),
+				records: () =>
+					own.derive([activeQuery], ([page]) => [...page.rows].sort((a, b) => b.createdAt - a.createdAt)),
+				dirty: () => own.derive([dirtyQuery], ([page]) => [...page.rows]),
 
 				getToggle: ({ workspace }, ctx) => {
 					const person = personOf(ctx);
@@ -1098,6 +1061,10 @@ export default defineFacet((host, self) => {
 						const allRecords = await readAllRecords(root);
 						const activeIds = new Set(allRecords.filter((r) => !r.archived).map((r) => r.session));
 						const res = await inspectWorktreeLocks(machineHost.env, folder, activeIds, root);
+						const worktrees = res.slots
+							.filter((slot) => slot.dirty && !slot.locked)
+							.map((slot) => slot.worktreePath);
+						await store.setDirty({ workspace, worktrees }, root);
 						return { repoRoot: res.repoRoot, slots: [...res.slots] };
 					}, ctx);
 				},
@@ -1140,184 +1107,172 @@ export default defineFacet((host, self) => {
 			const store = own.get(SideAgentStore, {});
 			const runtime = own.registry(ServerRuntime);
 			const connections = own.registry(MachineConnections);
-			const oneQuery = own.liveQuery(store.agents.one, { session }, { first: 1 });
 
-			return {
-				record: own.derive([oneQuery], ([page]) => page.rows[0] ?? null),
+			/** Gives a restored side agent its worktree back, or another one with its branch. */
+			const restore = (rec: SideAgentRecord, root: Ctx<PiRoamPrincipal>): Promise<SideAgentRecord> =>
+				withRepoLock(`${rec.machine}:${rec.repoRoot}`, async () => {
+					const machineHost = await reachHostOrThrow(connections.value, rec.workspace, rec.machine, root);
+					const restored = await restoreWorktree(
+						machineHost.env,
+						{
+							mainRepoRoot: rec.repoRoot,
+							originalWorktreePath: rec.worktreePath,
+							branch: rec.branch,
+							agentId: rec.agentId,
+							session,
+							parentSession: rec.parentSession,
+							parentAgentId: rec.parentAgentId,
+							depth: rec.depth,
+							parentRepo: rec.parentRepo,
+							parentBranch: rec.parentBranch,
+							protectedWorktreePaths: pathsInUse(await readAllRecords(root)),
+						},
+						root,
+					);
+					const { worktreePath } = restored;
+					const moved = worktreePath !== rec.worktreePath;
+					if (moved) await moveSessionLocation(session, { machine: rec.machine, folder: worktreePath }, root);
+					const record = { ...rec, worktreePath, archived: false, unprepared: moved || rec.unprepared === true };
+					await store.putAgent({ record }, root);
+					if (restored.dirty !== undefined)
+						await store.setDirty({ workspace: rec.workspace, worktrees: [...restored.dirty] }, root);
+					return record;
+				});
 
-				autoProvision: async ({ machine, folder }, ctx): Promise<AutoProvisionResult> => {
-					return runtime.value.host.root(async (root) => {
-						const existing = await readOneRecord(session, root);
-						if (existing !== null) {
-							return {
-								provisioned: false,
-								record: existing,
-								startScriptPending: pendingStartScripts.has(session),
-							};
+			/** Makes a session started with the Side agent toggle on a side agent; `null`: it wasn't. */
+			const provision = async (
+				location: { readonly machine: MachineId; readonly folder: string },
+				root: Ctx<PiRoamPrincipal>,
+			): Promise<SideAgentRecord | null> => {
+				const { machine, folder } = location;
+				const no = () => {
+					notSideAgents.add(session);
+					return null;
+				};
+				const live = await readLiveWorkspace(session, root);
+				if (live === null) return null;
+				// Never auto-provision an existing session that already answered.
+				if (!owedWorktree.has(session) && live.summary !== null && live.summary.answeredAt > 0) return no();
+
+				const parentWorkspace = live.parent ?? PI_WORKSPACE;
+
+				// Find the person(s) with a direct role on this session (the creator) and check their toggle for `parentWorkspace`.
+				const rolesRef = await root.get(RolePersons, { workspace: session });
+				let enabledPerson: string | undefined;
+				try {
+					const persons = await until(rolesRef.persons, (value) => value !== undefined, root);
+					for (const person of persons) {
+						const toggle = await store.getToggle({ key: `${person}:${parentWorkspace}` }, root);
+						if (toggle.enabled) {
+							enabledPerson = person;
+							break;
 						}
-						if (skippedAutoProvision.has(session)) {
-							return { provisioned: false, record: null, startScriptPending: false };
-						}
+					}
+				} finally {
+					rolesRef.release();
+				}
+				if (enabledPerson === undefined && !owedWorktree.has(session)) return no();
 
-						const live = await readLiveWorkspace(session, root);
-						if (live === null) {
-							return { provisioned: false, record: null, startScriptPending: false };
-						}
-						// Never auto-provision an existing session that already answered.
-						if (live.summary !== null && live.summary.answeredAt > 0) {
-							skippedAutoProvision.add(session);
-							return { provisioned: false, record: null, startScriptPending: false };
-						}
+				// From here on a failure is one the person must hear of, not a session that quietly works in the main checkout.
+				owedWorktree.add(session);
+				const machineHost = await reachHostOrThrow(connections.value, session, machine, root);
+				// Scratch folders or non-git folders cleanly bypass side-agent worktree provisioning.
+				const repo = isInScratchRoot(machineHost, folder)
+					? null
+					: await resolveRepoContext(machineHost.env, folder, root);
+				if (repo === null) {
+					owedWorktree.delete(session);
+					return no();
+				}
 
-						const parentWorkspace = live.parent ?? PI_WORKSPACE;
+				const standIn = live.name === "" || live.name === "Session" || live.name === "New session";
+				const typed = enabledPerson === undefined ? undefined : takePendingHint(enabledPerson, parentWorkspace);
+				const hint = firstWords(typed ?? (standIn ? "" : live.name)) || "task";
 
-						// Find the person(s) with a direct role on this session (the creator) and check their toggle for `parentWorkspace`.
-						const rolesRef = await root.get(RolePersons, { workspace: session });
-						let enabledPerson: string | undefined;
-						try {
-							const persons = await until(rolesRef.persons, (value) => value !== undefined, root);
-							for (const person of persons) {
-								const toggle = await store.getToggle({ key: `${person}:${parentWorkspace}` }, root);
-								if (toggle.enabled) {
-									enabledPerson = person;
-									break;
-								}
-							}
-						} finally {
-							rolesRef.release();
-						}
+				return withRepoLock(`${machine}:${repo.mainRepoRoot}`, async () => {
+					// Double-check inside lock in case a concurrent call already provisioned.
+					const again = await readOneRecord(session, root);
+					if (again !== null) return again;
 
-						if (enabledPerson === undefined) {
-							skippedAutoProvision.add(session);
-							return { provisioned: false, record: null, startScriptPending: false };
-						}
-
-						const machineHost = await reachHostOrThrow(connections.value, session, machine, root);
-						// Scratch folders or non-git folders cleanly bypass side-agent worktree provisioning.
-						if (isInScratchRoot(machineHost, folder)) {
-							skippedAutoProvision.add(session);
-							return { provisioned: false, record: null, startScriptPending: false };
-						}
-
-						const repo = await resolveRepoContext(machineHost.env, folder, root);
-						if (repo === null) {
-							skippedAutoProvision.add(session);
-							return { provisioned: false, record: null, startScriptPending: false };
-						}
-
-						const standIn = live.name === "" || live.name === "Session" || live.name === "New session";
-						const message = takePendingHint(enabledPerson, parentWorkspace) ?? (standIn ? "" : live.name);
-						const hint = firstWords(message) || "task";
-
-						const record = await withRepoLock(`${machine}:${repo.mainRepoRoot}`, async () => {
-							// Double-check inside lock in case a concurrent call already provisioned.
-							const again = await readOneRecord(session, root);
-							if (again !== null) return again;
-
-							const allRecords = await readAllRecords(root);
-							const existingIds = new Set<string>([
+					const allRecords = await readAllRecords(root);
+					const allocated = await allocateWorktree(
+						machineHost.env,
+						{
+							repo,
+							hint,
+							existingAgentIds: new Set<string>([
 								...RESERVED_AGENT_IDS,
 								...allRecords
 									.filter((r) => r.repoRoot === repo.mainRepoRoot)
 									.map((r) => r.agentId.toLowerCase()),
-							]);
-							const protectedPaths = protectedParentPaths(allRecords);
+							]),
+							protectedWorktreePaths: pathsInUse(allRecords),
+							session,
+							parentSession: null,
+							parentAgentId: null,
+							depth: 1,
+							parentBranch: "",
+						},
+						root,
+					);
+					const record: SideAgentRecord = {
+						session,
+						agentId: allocated.agentId,
+						parentSession: null,
+						parentAgentId: null,
+						depth: 1,
+						workspace: parentWorkspace,
+						machine,
+						repoRoot: allocated.mainRepoRoot,
+						parentRepo: allocated.parentRepo,
+						parentBranch: "",
+						worktreePath: allocated.worktreePath,
+						branch: allocated.branch,
+						archived: false,
+						unprepared: true,
+						createdAt: Date.now() as EpochMs,
+					};
+					await moveSessionLocation(session, { machine, folder: allocated.worktreePath }, root);
+					await store.putAgent({ record }, root);
+					await store.setDirty({ workspace: parentWorkspace, worktrees: [...allocated.dirty] }, root);
+					owedWorktree.delete(session);
+					return record;
+				});
+			};
 
-							const allocated = await allocateWorktree(
-								machineHost.env,
-								{
-									repo,
-									hint,
-									existingAgentIds: existingIds,
-									protectedWorktreePaths: protectedPaths,
-									session,
-									parentSession: null,
-									parentAgentId: null,
-									depth: 1,
-									parentBranch: "",
-								},
-								root,
-							);
-
-							const created: SideAgentRecord = {
-								session,
-								agentId: allocated.agentId,
-								parentSession: null,
-								parentAgentId: null,
-								depth: 1,
-								workspace: parentWorkspace,
-								machine,
-								repoRoot: allocated.mainRepoRoot,
-								parentRepo: allocated.parentRepo,
-								parentBranch: "",
-								worktreePath: allocated.worktreePath,
-								branch: allocated.branch,
-								archived: false,
-								createdAt: Date.now() as EpochMs,
-							};
-
-							await store.putAgent({ record: created }, root);
-							await moveSessionLocation(session, { machine, folder: allocated.worktreePath }, root);
-							return created;
-						});
-
-						// Kick off `.pi/side-agent-start.sh`: await up to 5s inside `ready()`, else hand off to `beforeRequest`.
-						const startPromise = runStartScript(
-							machineHost.env,
-							{
-								mainRepoRoot: record.repoRoot,
-								parentRepo: record.parentRepo,
-								parentBranch: record.parentBranch,
-								worktreePath: record.worktreePath,
-								agentId: record.agentId,
-								depth: record.depth,
-							},
-							BACKGROUND_CONTEXT,
-						).finally(() => {
-							pendingStartScripts.delete(session);
-						});
-						pendingStartScripts.set(session, startPromise);
-
-						const fastResult = await Promise.race<StartScriptResult | "pending">([
-							startPromise,
-							new Promise<"pending">((resolve) =>
-								setTimeout(() => resolve("pending"), START_SCRIPT_FAST_WAIT_MS),
-							),
-						]);
-
-						if (fastResult === "pending") {
-							return { provisioned: true, record, startScriptPending: true };
+			return {
+				place: async ({ location }, ctx): Promise<PlaceResult> =>
+					runtime.value.host.root(async (root) => {
+						const existing = await readOneRecord(session, root);
+						if (existing !== null && !existing.archived) return { record: existing };
+						try {
+							if (existing !== null) return { record: await restore(existing, root) };
+							if (location === null || notSideAgents.has(session)) return { record: null };
+							return { record: await provision(location, root) };
+						} catch (error) {
+							if (existing === null && !owedWorktree.has(session)) throw error;
+							reportError(`side-agents: no worktree for ${session}`, error, root);
+							return { record: existing, error: error instanceof Error ? error.message : String(error) };
 						}
-						return {
-							provisioned: true,
-							record,
-							startScriptPending: false,
-							...(fastResult.ok ? {} : { startScriptError: fastResult.error }),
-						};
-					}, ctx);
-				},
+					}, ctx),
 
-				awaitStartScript: async (_args, ctx): Promise<StartScriptResult> => {
-					const pending = pendingStartScripts.get(session);
-					if (pending === undefined) return { ok: true };
-					// Respect caller abort signal while waiting (e.g. if user presses Stop).
-					if (ctx.abortSignal?.aborted) {
-						throw ctx.abortSignal.reason ?? new Error("Aborted");
-					}
-					return await new Promise<StartScriptResult>((resolve, reject) => {
-						const onAbort = () => reject(ctx.abortSignal?.reason ?? new Error("Aborted"));
-						ctx.abortSignal?.addEventListener("abort", onAbort, { once: true });
-						pending.then(
-							(res) => {
-								ctx.abortSignal?.removeEventListener("abort", onAbort);
-								resolve(res);
-							},
-							(err) => {
-								ctx.abortSignal?.removeEventListener("abort", onAbort);
-								reject(err);
-							},
-						);
-					});
+				prepare: (_args, ctx) => {
+					const run =
+						startScripts.get(session) ??
+						runtime.value.host
+							.root(async (root) => {
+								const record = await readOneRecord(session, root);
+								if (record?.unprepared !== true) return {};
+								const machineHost = await reachHostOrThrow(connections.value, session, record.machine, root);
+								const { repoRoot: mainRepoRoot, ...params } = record;
+								const res = await runStartScript(machineHost.env, { mainRepoRoot, ...params }, root);
+								if (!res.ok) return { error: res.error ?? ".pi/side-agent-start.sh failed" };
+								await store.change({ session, unprepared: false }, root);
+								return {};
+							}, BACKGROUND_CONTEXT)
+							.finally(() => startScripts.delete(session));
+					startScripts.set(session, run);
+					return awaitWithContext(run, ctx);
 				},
 
 				reportRunEnd: async (report, ctx): Promise<{ delivered: boolean; permanent?: boolean }> => {
@@ -1373,12 +1328,13 @@ export default defineFacet((host, self) => {
 		},
 	);
 
-	// 6) Background lifecycle watcher: releases `.pi/active.lock` on Archive and restores/re-homes on Restore.
+	// 6) Background lifecycle watcher of the active side agents: releases `.pi/active.lock` on Archive. Nothing follows an
+	// archived one: restored, its worker asks for its worktree before the next turn (`place`).
 	contribute(host, sideAgentsPlugin.id("lifecycle"), (part) => {
 		const runtime = part.registry(ServerRuntime);
 		const connections = part.registry(MachineConnections);
 		const storeRef = part.get(SideAgentStore, {});
-		const allAgents = part.liveQuery(storeRef.agents.all, {}, { first: 500 });
+		const activeAgents = part.liveQuery(storeRef.agents.active, {}, { first: 500 });
 
 		part.onLive(async (ctx) => {
 			const watchers = new Map<SessionId, { stop(): Promise<unknown>; record: SideAgentRecord }>();
@@ -1387,7 +1343,7 @@ export default defineFacet((host, self) => {
 				try {
 					await runtime.value.host.root(async (root) => {
 						const store = await root.get(SideAgentStore, {});
-						await store.setArchived({ session: rec.session, archived: true }, root);
+						await store.change({ session: rec.session, archived: true }, root);
 						try {
 							const machineHost = await reachHostOrThrow(connections.value, rec.workspace, rec.machine, root);
 							await releaseWorktreeLock(machineHost.env, rec.worktreePath, rec.session, root);
@@ -1402,86 +1358,6 @@ export default defineFacet((host, self) => {
 				} catch (error) {
 					if (!ctx.abortSignal?.aborted) {
 						reportError(`side-agents: archive handler failed for ${rec.session}`, error, ctx);
-					}
-				}
-			};
-
-			const handleRestore = async (rec: SideAgentRecord) => {
-				try {
-					await runtime.value.host.root(async (root) => {
-						await withRepoLock(`${rec.machine}:${rec.repoRoot}`, async () => {
-							const latest = await readOneRecord(rec.session, root);
-							if (latest === null || !latest.archived) return;
-							const machineHost = await reachHostOrThrow(
-								connections.value,
-								latest.workspace,
-								latest.machine,
-								root,
-							);
-							const allRecords = await readAllRecords(root);
-							const protectedPaths = protectedParentPaths(allRecords);
-
-							const restored = await restoreWorktree(
-								machineHost.env,
-								{
-									mainRepoRoot: latest.repoRoot,
-									originalWorktreePath: latest.worktreePath,
-									branch: latest.branch,
-									agentId: latest.agentId,
-									session: latest.session,
-									parentSession: latest.parentSession,
-									parentAgentId: latest.parentAgentId,
-									depth: latest.depth,
-									parentRepo: latest.parentRepo,
-									parentBranch: latest.parentBranch,
-									protectedWorktreePaths: protectedPaths,
-								},
-								root,
-							);
-
-							const store = await root.get(SideAgentStore, {});
-							if (restored.worktreePath !== latest.worktreePath) {
-								await store.updateWorktree(
-									{ session: latest.session, worktreePath: restored.worktreePath },
-									root,
-								);
-								await moveSessionLocation(
-									latest.session,
-									{ machine: latest.machine, folder: restored.worktreePath },
-									root,
-								);
-								// Notify the restored session that its worktree directory changed.
-								try {
-									const control = await root.get(SessionControl, { session: latest.session });
-									try {
-										await control.send(
-											{
-												text:
-													`[side-agents] Worktree re-homed on restore: your previous slot (${restored.movedFrom}) was ` +
-													`reused while archived. You are now working on branch \`${restored.branch}\` in \`${restored.worktreePath}\`. ` +
-													`Use this new directory for all file paths.` +
-													(restored.warnings.length > 0
-														? `\n\nNotes:\n- ${restored.warnings.join("\n- ")}`
-														: ""),
-												requestId: `side-agent-restore:${latest.session}:${uuidv7()}`,
-												author: { kind: "plugin", plugin: sideAgentsPlugin.name, name: "side-agents" },
-												whenBusy: "followUp",
-											},
-											root,
-										);
-									} finally {
-										control.release();
-									}
-								} catch (error) {
-									reportError(`side-agents: failed to send restore notice to ${latest.session}`, error, root);
-								}
-							}
-							await store.setArchived({ session: latest.session, archived: false }, root);
-						});
-					}, ctx);
-				} catch (error) {
-					if (!ctx.abortSignal?.aborted) {
-						reportError(`side-agents: restore handler failed for ${rec.session}`, error, ctx);
 					}
 				}
 			};
@@ -1524,8 +1400,7 @@ export default defineFacet((host, self) => {
 								// A removed session is left out of the answer: its slot is free too.
 								const gone = state?.archived !== false;
 								const cur = entry.record;
-								if (gone && !cur.archived) await handleArchive(cur);
-								else if (!gone && cur.archived) await handleRestore(cur);
+								if (gone) await handleArchive(cur);
 							} catch (error) {
 								if (!ctx.abortSignal?.aborted) {
 									reportError(`side-agents: failed to follow session ${rec.session}`, error, ctx);
@@ -1543,7 +1418,10 @@ export default defineFacet((host, self) => {
 				}
 			};
 
-			const listWatch = await allAgents.watch(ctx);
+			// Rows written before the `archived` column have its default.
+			for (const record of await storeRef.listAll({}, ctx))
+				if (record.archived) await storeRef.putAgent({ record }, ctx);
+			const listWatch = await activeAgents.watch(ctx);
 			try {
 				listWatch.start(async (call) => {
 					if (call.kind === "value") void syncWatchers(call.value.rows);

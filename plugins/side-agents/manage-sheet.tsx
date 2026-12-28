@@ -1,7 +1,7 @@
 // Global page hold (`SideAgentsPageHold`):
 // - Subscribes once to `SideAgentDirectory` (`records`) for the whole page lifetime.
 // - Mounts `RailNestingController` for live visual sidebar nesting of child side-agent sessions.
-// - Handles the Cmd+K `Side agents…` command, opening a sheet to inspect active/archived side agents, jump to any
+// - Handles the Cmd+K `Side agents…` command, opening a sheet to inspect the active side agents, jump to any
 //   session, scan project worktree locks, and reclaim orphan `.pi/active.lock` slots.
 
 import { Button } from "@earendil-works/elanor-react";
@@ -18,21 +18,23 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { useCallback, useMemo, useState } from "react";
 import { ManageSideAgents } from "./commands.ts";
-import { type LockScanResult, SideAgentDirectory, type SideAgentRecord } from "./contract.ts";
+import { type DirtyPool, type LockScanResult, SideAgentDirectory, type SideAgentRecord } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { computeNestedSessionOrder } from "./nesting-order.ts";
 import { RailNestingController } from "./rail-nesting.tsx";
 import "./side-agents.css";
 
 const DIR_PARAMS = {} as const;
-const READ_RECORDS = ["records"] as const;
+const READ = ["records", "dirty"] as const;
 const EMPTY_RECORDS: readonly SideAgentRecord[] = [];
+const EMPTY_DIRTY: readonly DirtyPool[] = [];
 const SHEET_ID = "pasky.side-agents.manage";
 
 export function SideAgentsPageHold() {
-	const hold = useHeld(SideAgentDirectory, DIR_PARAMS, READ_RECORDS);
+	const hold = useHeld(SideAgentDirectory, DIR_PARAMS, READ);
 	const held = hold.kind === "ready" ? hold.held : undefined;
 	const records = held?.data.records ?? EMPTY_RECORDS;
+	const dirty = held?.data.dirty ?? EMPTY_DIRTY;
 	const api = held?.can.use;
 	const sheet = useSheet();
 
@@ -44,9 +46,9 @@ export function SideAgentsPageHold() {
 
 	return (
 		<>
-			<RailNestingController records={records} />
+			<RailNestingController dirty={dirty} onDirty={openSheet} records={records} />
 			{sheet.isOpen(SHEET_ID) && held !== undefined && api !== undefined ? (
-				<ManageSideAgentsSheet api={api} held={held} onClose={sheet.close} records={records} />
+				<ManageSideAgentsSheet api={api} held={held} dirty={dirty} onClose={sheet.close} records={records} />
 			) : null}
 		</>
 	);
@@ -54,15 +56,17 @@ export function SideAgentsPageHold() {
 
 function ManageSideAgentsSheet({
 	records,
+	dirty,
 	held,
 	api,
 	onClose,
 }: {
 	readonly records: readonly SideAgentRecord[];
+	readonly dirty: readonly DirtyPool[];
 	readonly held: Parameters<typeof useAction>[0];
 	readonly api: NonNullable<
 		Extract<
-			ReturnType<typeof useHeld<typeof SideAgentDirectory, typeof READ_RECORDS>>,
+			ReturnType<typeof useHeld<typeof SideAgentDirectory, typeof READ>>,
 			{ kind: "ready" }
 		>["held"]["can"]["use"]
 	>;
@@ -77,11 +81,10 @@ function ManageSideAgentsSheet({
 	const [scanError, setScanError] = useState<string | undefined>(undefined);
 
 	const active = useMemo(() => {
-		const live = records.filter((r) => !r.archived);
-		const byId = new Map<string, SideAgentRecord>(live.map((r) => [r.session, r]));
-		const parents = new Map<string, string | null>(live.map((r) => [r.session, r.parentSession]));
+		const byId = new Map<string, SideAgentRecord>(records.map((r) => [r.session, r]));
+		const parents = new Map<string, string | null>(records.map((r) => [r.session, r.parentSession]));
 		const ordered = computeNestedSessionOrder(
-			live.map((r) => r.session),
+			records.map((r) => r.session),
 			parents,
 		);
 		return ordered
@@ -92,15 +95,15 @@ function ManageSideAgentsSheet({
 			.filter((x): x is { readonly rec: SideAgentRecord; readonly nestLevel: number } => x !== undefined);
 	}, [records]);
 
-	const archived = useMemo(() => records.filter((r) => r.archived), [records]);
-
 	const workspaces = useMemo(() => {
 		const seen = new Map<WorkspaceId, string>();
 		for (const rec of records) {
 			if (!seen.has(rec.workspace)) seen.set(rec.workspace, rec.repoRoot);
 		}
+		for (const { workspace, worktrees } of dirty)
+			if (!seen.has(workspace)) seen.set(workspace, worktrees[0]!.replace(/-agent-worktree-\d+$/, ""));
 		return [...seen.entries()];
-	}, [records]);
+	}, [records, dirty]);
 
 	const runScan = useCallback(
 		async (workspace: WorkspaceId) => {
@@ -165,24 +168,6 @@ function ManageSideAgentsSheet({
 								<Button density="compact" hierarchy="secondary" onClick={() => openSession(rec)}>
 									{t("manageOpen")}
 								</Button>
-							</div>
-						))}
-					</div>
-				) : null}
-
-				{archived.length > 0 ? (
-					<div className="pasky-side-agents-section">
-						<h4 className="pasky-side-agents-heading">{t("manageArchivedHeading")}</h4>
-						{archived.map((rec) => (
-							<div className="pasky-side-agents-row" key={rec.session}>
-								<div className="pasky-side-agents-row-main">
-									<div className="pasky-side-agents-row-title">
-										<span>{rec.agentId}</span>
-										<span className="pasky-side-agents-badge">{t("manageDepthLabel", rec.depth)}</span>
-									</div>
-									<div className="pasky-side-agents-row-meta">{rec.branch}</div>
-									<div className="pasky-side-agents-row-meta">{rec.worktreePath}</div>
-								</div>
 							</div>
 						))}
 					</div>
