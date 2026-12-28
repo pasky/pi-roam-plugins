@@ -21,11 +21,13 @@
 :root[data-pasky-mono-column="wikipedia"]
 	:is([data-coding-area], [data-coding-start], [data-transcript-scroller], :has(> [data-main-foot])) {
 	--semantic-dimension-size-max-width-content-medium: 60rem;
+	--semantic-dimension-size-max-width-text: 60rem;
 }
 
 :root[data-pasky-mono-column="wide"]
 	:is([data-coding-area], [data-coding-start], [data-transcript-scroller], :has(> [data-main-foot])) {
 	--semantic-dimension-size-max-width-content-medium: 70rem;
+	--semantic-dimension-size-max-width-text: 70rem;
 }
 
 /* Base typography (light-mode optical tuning; dark mode overrides weights and colors below). */

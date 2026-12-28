@@ -40,8 +40,10 @@ test("mono-prose.css covers light mode, explicit/system dark mode, wide blocks, 
 	assert.match(css, /--semantic-color-background-canvas:\s*oklch\(98\.6% 0\.005 85\);/);
 	assert.match(css, /:root\[data-pasky-mono-column="wikipedia"\]/);
 	assert.match(css, /--semantic-dimension-size-max-width-content-medium:\s*60rem;/);
+	assert.match(css, /--semantic-dimension-size-max-width-text:\s*60rem;/);
 	assert.match(css, /:root\[data-pasky-mono-column="wide"\]/);
 	assert.match(css, /--semantic-dimension-size-max-width-content-medium:\s*70rem;/);
+	assert.match(css, /--semantic-dimension-size-max-width-text:\s*70rem;/);
 	assert.match(css, /--pasky-mono-bold-color:\s*oklch\(31% 0\.06 158\.68\);/);
 	assert.match(css, /:root\[data-color-scheme="dark"\]\[data-pasky-mono-aa="on"\]/);
 	assert.match(css, /-webkit-font-smoothing: antialiased;/);
