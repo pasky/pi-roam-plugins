@@ -194,3 +194,46 @@
 	padding-block-end: 0.3em;
 	border-block-end: 1px solid var(--pasky-mono-rule-color);
 }
+
+/*
+ * Wide markdown tables and fenced code blocks in assistant answers (`data-pasky-mono-wide="on"`):
+ * - Scoped to `[data-transcript-answer]` so incoming agent/subagent message bubbles stay contained.
+ * - Disables `content-visibility: auto` paint clipping only on seen rows that hold a top-level answer table or code
+ *   block, letting the block extend symmetrically past the 832px column into the conversation pane's open margin.
+ * - Uses `inline-size: max-content` clamped between 100% (column width) and the full conversation pane width minus
+ *   padding, so narrow blocks stay flush with prose, wider blocks expand only as much as needed, and mega-wide blocks
+ *   scroll horizontally inside their own viewport with Elanor's edge fade.
+ */
+:root[data-pasky-mono-wide="on"]
+	[data-row-key][data-seen]:has(
+		[data-transcript-answer] [data-transcript-markdown] > div > :is(div:has(> table), [data-code-snippet]),
+		[data-transcript-answer]
+			[data-transcript-markdown]
+			> div
+			> details
+			> div
+			> :is(div:has(> table), [data-code-snippet])
+	) {
+	content-visibility: visible;
+}
+
+:root[data-pasky-mono-wide="on"]
+	[data-transcript-answer]
+	[data-transcript-markdown]
+	> div
+	> :is(div:has(> table), [data-code-snippet]),
+:root[data-pasky-mono-wide="on"]
+	[data-transcript-answer]
+	[data-transcript-markdown]
+	> div
+	> details
+	> div
+	> :is(div:has(> table), [data-code-snippet]) {
+	--pasky-wide-max: max(100%, calc(100cqi - 2 * var(--transcript-column-padding, 12px) - 20px));
+	position: relative;
+	inset-inline-start: 50%;
+	translate: -50% 0;
+	inline-size: max-content;
+	min-inline-size: 100%;
+	max-inline-size: var(--pasky-wide-max);
+}

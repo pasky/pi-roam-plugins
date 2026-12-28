@@ -13,6 +13,7 @@ import {
 	MonoHeadingStyle,
 	MonoPhosphorGlow,
 	MonoProseEnabled,
+	MonoWideBlocks,
 	type ToggleMode,
 } from "./contract.ts";
 import { messages } from "./messages.ts";
@@ -87,6 +88,20 @@ export function MonoAntialiasedPicker(named: PreferenceControlProps) {
 	return (
 		<PreferenceChoice
 			data={{ "data-preference-choice": MonoAntialiased.name }}
+			onPick={set}
+			options={TOGGLE_VALUES.map((mode) => ({ value: mode, label: t(mode) }))}
+			value={value}
+			{...named}
+		/>
+	);
+}
+
+export function MonoWideBlocksPicker(named: PreferenceControlProps) {
+	const [value, set] = usePreference(MonoWideBlocks);
+	const { t } = useMessages(messages);
+	return (
+		<PreferenceChoice
+			data={{ "data-preference-choice": MonoWideBlocks.name }}
 			onPick={set}
 			options={TOGGLE_VALUES.map((mode) => ({ value: mode, label: t(mode) }))}
 			value={value}

@@ -20,6 +20,9 @@ const en = {
 	aaTitle: "Dark-mode font antialiasing",
 	aaHint:
 		"Apply grayscale font smoothing (-webkit-font-smoothing: antialiased) in dark mode for thinner, crisper strokes, even when Mono prose is off.",
+	wideTitle: "Wide tables & code blocks",
+	wideHint:
+		"Let wide markdown tables and fenced code blocks in answers expand symmetrically past the text column up to the full pane width minus padding, even when Mono prose is off.",
 	on: "On",
 	off: "Off",
 	toggleCommand: "Toggle mono prose",

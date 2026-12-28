@@ -3,7 +3,14 @@
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { command, pageHold } from "@earendil-works/pi-roam/v1/web";
 import { preferenceView } from "@earendil-works/pi-roam/v1/web/preferences";
-import { MonoAntialiased, MonoDarkCanvas, MonoHeadingStyle, MonoPhosphorGlow, MonoProseEnabled } from "./contract.ts";
+import {
+	MonoAntialiased,
+	MonoDarkCanvas,
+	MonoHeadingStyle,
+	MonoPhosphorGlow,
+	MonoProseEnabled,
+	MonoWideBlocks,
+} from "./contract.ts";
 import { MonoProseHold, ToggleMonoProse } from "./hold.tsx";
 import { messages } from "./messages.ts";
 import "./mono-prose.css";
@@ -13,6 +20,7 @@ import {
 	MonoHeadingStylePicker,
 	MonoPhosphorGlowPicker,
 	MonoProseEnabledPicker,
+	MonoWideBlocksPicker,
 } from "./pickers.tsx";
 
 export default defineFacet((_host, self) => {
@@ -52,6 +60,13 @@ export default defineFacet((_host, self) => {
 		group: messages.message("prefGroup"),
 		description: messages.message("aaHint"),
 		component: MonoAntialiasedPicker,
+	});
+	preferenceView(self, {
+		preference: MonoWideBlocks,
+		title: messages.message("wideTitle"),
+		group: messages.message("prefGroup"),
+		description: messages.message("wideHint"),
+		component: MonoWideBlocksPicker,
 	});
 	self.contribute(Translations, messages.translations);
 });

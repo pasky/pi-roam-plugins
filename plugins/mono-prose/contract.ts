@@ -43,3 +43,10 @@ export const MonoAntialiased = monoProsePlugin.preference<ToggleMode>("antialias
 	schema: oneOf("off", "on"),
 	default: "on",
 });
+
+/** Whether wide markdown tables and fenced code blocks in answers may expand past the text column up to the pane width. */
+export const MonoWideBlocks = monoProsePlugin.preference<ToggleMode>("wide-blocks", {
+	version: 1,
+	schema: oneOf("off", "on"),
+	default: "on",
+});

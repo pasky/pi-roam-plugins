@@ -1,18 +1,20 @@
 /*
  * Native-looking inline tool call previews (bash, codemode, edit, write) in the transcript, using Elanor's tokens.
  *
- * 1. Widens transcript rows holding an inline tool preview up to 80rem when the pane has room beyond the 832px column.
+ * 1. Widens transcript rows holding an inline tool preview up to the conversation pane width minus padding when the
+ *    pane has room beyond the 832px column.
  * 2. Uncaps Elanor's 5-line streaming thought viewport so thoughts grow smoothly instead of jumping open on commit.
  * 3. Defaults inline code blocks to nowrap (horizontal scroll) with an optional per-block / global wrap toggle.
  */
 
 /*
  * Only widen a transcript row beyond the 832px text column when a nowrap block inside it actually has lines wider
- * than the column (`data-inline-wide`). Sized to `fit-content` clamped between 100% and 80rem, centered symmetrically,
- * so short blocks stay flush with the column and wide blocks only grow as much as needed.
+ * than the column (`data-inline-wide`). Sized to `fit-content` clamped between 100% and the conversation pane width
+ * minus padding, centered symmetrically, so short blocks stay flush with the column and wide blocks only grow as much
+ * as needed.
  */
 [data-row-key]:has([data-inline-wide]) {
-	--inline-max-wide: max(100%, min(calc(100cqi - 2 * var(--transcript-column-padding, 12px) - 20px), 80rem));
+	--inline-max-wide: max(100%, calc(100cqi - 2 * var(--transcript-column-padding, 12px) - 20px));
 	position: relative;
 	inset-inline-start: 50%;
 	translate: -50% 0;

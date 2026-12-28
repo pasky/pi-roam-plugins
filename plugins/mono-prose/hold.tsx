@@ -4,7 +4,14 @@
 import { type Command, TitleIcon, useAction, useCommand } from "@earendil-works/pi-roam/v1/web";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { useLayoutEffect } from "react";
-import { MonoAntialiased, MonoDarkCanvas, MonoHeadingStyle, MonoPhosphorGlow, MonoProseEnabled } from "./contract.ts";
+import {
+	MonoAntialiased,
+	MonoDarkCanvas,
+	MonoHeadingStyle,
+	MonoPhosphorGlow,
+	MonoProseEnabled,
+	MonoWideBlocks,
+} from "./contract.ts";
 import { messages } from "./messages.ts";
 import { monoProsePlugin } from "./plugin.ts";
 
@@ -22,6 +29,7 @@ export function MonoProseHold() {
 	const [glow] = usePreference(MonoPhosphorGlow);
 	const [canvas] = usePreference(MonoDarkCanvas);
 	const [aa] = usePreference(MonoAntialiased);
+	const [wide] = usePreference(MonoWideBlocks);
 	const action = useAction();
 
 	useLayoutEffect(() => {
@@ -31,14 +39,16 @@ export function MonoProseHold() {
 		root.dataset.paskyMonoGlow = glow;
 		root.dataset.paskyMonoCanvas = canvas;
 		root.dataset.paskyMonoAa = aa;
+		root.dataset.paskyMonoWide = wide;
 		return () => {
 			delete root.dataset.paskyMonoProse;
 			delete root.dataset.paskyMonoHeadings;
 			delete root.dataset.paskyMonoGlow;
 			delete root.dataset.paskyMonoCanvas;
 			delete root.dataset.paskyMonoAa;
+			delete root.dataset.paskyMonoWide;
 		};
-	}, [enabled, headings, glow, canvas, aa]);
+	}, [enabled, headings, glow, canvas, aa, wide]);
 
 	useCommand(ToggleMonoProse, () => action.run((ctx) => setEnabled(enabled === "on" ? "off" : "on", ctx)));
 	return null;

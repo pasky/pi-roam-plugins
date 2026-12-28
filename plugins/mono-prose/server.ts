@@ -2,7 +2,14 @@
 
 import { defineFacet } from "@earendil-works/pi-roam/v1";
 import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
-import { MonoAntialiased, MonoDarkCanvas, MonoHeadingStyle, MonoPhosphorGlow, MonoProseEnabled } from "./contract.ts";
+import {
+	MonoAntialiased,
+	MonoDarkCanvas,
+	MonoHeadingStyle,
+	MonoPhosphorGlow,
+	MonoProseEnabled,
+	MonoWideBlocks,
+} from "./contract.ts";
 
 export default defineFacet((_host, self) => {
 	self.contribute(Preferences, [
@@ -11,5 +18,6 @@ export default defineFacet((_host, self) => {
 		MonoPhosphorGlow,
 		MonoDarkCanvas,
 		MonoAntialiased,
+		MonoWideBlocks,
 	]);
 });
