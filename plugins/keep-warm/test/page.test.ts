@@ -5,6 +5,7 @@ import { it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
 	BACKGROUND_CONTEXT as context,
+	type EpochMs,
 	idOf,
 	sessionOf,
 	ThingsList,
@@ -31,7 +32,7 @@ const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
 /**
  * A connection with 100 ms round trips that delivers nothing while `window.cut` is set, and Pi Roam's 30 s linger cut to
- * 300 ms.
+ * 300 ms, the plugin's 150 s to 600 ms.
  */
 const SLOW_LINK = `{
 	const Plain = WebSocket;
@@ -48,7 +49,7 @@ const SLOW_LINK = `{
 		set onmessage(listener) { super.onmessage = listener && ((event) => deliver(() => listener.call(this, event))); }
 	};
 	const later = setTimeout;
-	if (!${REAL}) window.setTimeout = (run, ms, ...args) => later(run, ms === 30000 ? 300 : ms, ...args);
+	if (!${REAL}) window.setTimeout = (run, ms, ...args) => later(run, ({ 30000: 300, 150000: 600 })[ms] ?? ms, ...args);
 }`;
 
 it("draws a session's text on return before the server answers, long after Pi Roam would have let go of it", async () => {
@@ -112,6 +113,31 @@ it("draws a session's text on return before the server answers, long after Pi Ro
 		await browser.wait(shows("Said meanwhile"));
 
 		if (BASELINE) return;
+		// One that goes on working unseen is let go of, and held again once it is done.
+		const says = (attention: "working" | "none") =>
+			store.setFacts(
+				{ row: second, kind: SessionWorkspace.name, attention, touchedAt: Date.now() as EpochMs },
+				context,
+			);
+		const showsUnconnected = async () => {
+			await browser.evaluate("window.cut = true");
+			await go(second);
+			await new Promise((done) => setTimeout(done, 500));
+			const shown = await browser.evaluate(shows("Words of the second"));
+			await browser.evaluate("window.mend()");
+			await browser.wait(shows("Words of the second"));
+			await go(first);
+			await browser.wait(shows("Words of the first"));
+			return shown;
+		};
+		await says("working");
+		await new Promise((done) => setTimeout(done, 1500));
+		assert.equal(await showsUnconnected(), false, "it was kept while working");
+		await new Promise((done) => setTimeout(done, 1500));
+		await says("none");
+		await new Promise((done) => setTimeout(done, 1000));
+		assert.equal(await showsUnconnected(), true, "it was not held again when done");
+
 		// An archived session is let go of: restored, it loads as one never visited.
 		const row = `document.querySelector('[data-coding-item="${second}"]')`;
 		await store.setArchived({ parent: store.pi, workspace: second, archived: true }, context);
@@ -120,12 +146,7 @@ it("draws a session's text on return before the server answers, long after Pi Ro
 		await store.setArchived({ parent: store.pi, workspace: second, archived: false }, context);
 		await browser.wait(`${row} !== null`);
 		await new Promise((done) => setTimeout(done, 1000));
-		await browser.evaluate("window.cut = true");
-		await go(second);
-		await new Promise((done) => setTimeout(done, 500));
-		assert.equal(await browser.evaluate(shows("Words of the second")), false, "it was kept");
-		await browser.evaluate("window.mend()");
-		await browser.wait(shows("Words of the second"));
+		assert.equal(await showsUnconnected(), false, "it was kept");
 		assert.deepEqual(browser.errors, []);
 	} finally {
 		await page.close(context);
