@@ -50,3 +50,14 @@ export function computeNestedSessionOrder(
 	}
 	return ordered;
 }
+
+/** The ids nested anywhere below the item at `index` of `ordered`. */
+export function descendantsAt(ordered: readonly OrderedSessionItem[], index: number): readonly string[] {
+	const level = ordered[index]!.nestLevel;
+	const out: string[] = [];
+	for (const item of ordered.slice(index + 1)) {
+		if (item.nestLevel <= level) break;
+		out.push(item.id);
+	}
+	return out;
+}

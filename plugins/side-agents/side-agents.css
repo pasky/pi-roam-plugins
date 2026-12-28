@@ -111,6 +111,115 @@
 	pointer-events: none;
 }
 
+/* The nested rows of a folded side-agent parent. */
+[data-pasky-side-agent-folded-away] {
+	display: none;
+}
+
+/* A badged row's line: the rail's grid has no column for the badge. */
+:is([data-coding-item], [data-coding-pinned-item]) > :has(> [data-pasky-side-agent-host]) {
+	display: flex;
+	align-items: center;
+	column-gap: var(--semantic-dimension-space-gap-x-small, 6px);
+}
+
+:has(> [data-pasky-side-agent-host]) > * {
+	flex: none;
+}
+
+/* The name gives way first, then the agent id; a rename's field takes the name's place. */
+:has(> [data-pasky-side-agent-host]) > [data-coding-row] {
+	flex: 0 1 auto;
+	min-inline-size: 0;
+}
+
+:has(> [data-pasky-side-agent-host]) > :has(input) {
+	flex: 1 1 0;
+}
+
+:has(> [data-pasky-side-agent-host]) > :last-child {
+	margin-inline-start: auto;
+	max-inline-size: 40%;
+}
+
+[data-pasky-side-agent-host] {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small, 6px);
+	max-inline-size: 60%;
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.pasky-side-agent-slot,
+.pasky-side-agent-rollup {
+	flex: none;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	font-variant-numeric: tabular-nums;
+}
+
+.pasky-side-agent-rollup {
+	display: inline-flex;
+	align-items: center;
+}
+
+.pasky-side-agent-id {
+	min-inline-size: 0;
+	overflow: hidden;
+	color: var(--semantic-color-text-primary);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Beside its agent id a session's summary is the quieter of the two. */
+[data-pasky-side-agent-host]:has(> .pasky-side-agent-id) ~ [data-coding-row] [data-coding-row-name] {
+	color: var(--semantic-color-text-secondary);
+}
+
+/* Number and chevron share one cell, so swapping them on hover moves nothing. */
+.pasky-side-agent-fold {
+	display: inline-grid;
+	flex: none;
+	place-items: center;
+	min-inline-size: 20px;
+	padding: 2px;
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small, 4px);
+	background: transparent;
+	color: var(--semantic-color-icon-secondary);
+	cursor: pointer;
+}
+
+.pasky-side-agent-fold > * {
+	grid-area: 1 / 1;
+}
+
+.pasky-side-agent-fold:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.pasky-side-agent-fold:focus-visible {
+	outline: var(--semantic-dimension-border-width-focus-halo) solid var(--semantic-color-focus-halo);
+}
+
+.pasky-side-agent-chevron {
+	display: inline-flex;
+}
+
+.pasky-side-agent-chevron > svg {
+	inline-size: 16px;
+	block-size: 16px;
+}
+
+.pasky-side-agent-fold[aria-expanded="false"] > .pasky-side-agent-chevron {
+	rotate: -90deg;
+}
+
+.pasky-side-agent-fold:not(:hover, :focus-visible) > .pasky-side-agent-slot + .pasky-side-agent-chevron,
+.pasky-side-agent-fold:is(:hover, :focus-visible) > .pasky-side-agent-slot {
+	visibility: hidden;
+}
+
 /* Management sheet layout */
 .pasky-side-agents-sheet {
 	display: flex;

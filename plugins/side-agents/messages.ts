@@ -23,6 +23,8 @@ export const messages = sideAgentsPlugin.messages({
 		togglePill: "Side agent",
 		toggleTooltipOn: "Start in an isolated git worktree (Cmd+S / Ctrl+S to toggle)",
 		toggleTooltipOff: "Start directly in the project folder (Cmd+S / Ctrl+S to toggle)",
+		railFold: (name: string) => `Hide side agents of ${name}`,
+		railUnfold: (name: string) => `Show side agents of ${name}`,
 		manageCommand: "Side agents…",
 		manageTitle: "Side agents",
 		manageEmpty: "No side-agent sessions tracked yet.",

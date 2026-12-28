@@ -55,6 +55,7 @@ import {
 	RolePersons,
 	ServerRuntime,
 	SessionAccess,
+	serveSelections,
 	Things,
 	thingServer,
 	uuidv7,
@@ -82,6 +83,7 @@ import {
 	type SideAgentInfo,
 	SideAgentRecord,
 	type SideAgentRunState,
+	SideAgentSessions,
 	SideAgentToolsKind,
 	SideAgentWorker,
 	type StartResult,
@@ -130,8 +132,8 @@ const TogglesTable = sideAgentsPlugin.table("toggles", {
 	key: ["key"],
 });
 
-/** Server-internal local store wrapping `AgentsTable` and `TogglesTable`. */
-const SideAgentStore = sideAgentsPlugin.local("store", {
+/** Server-internal local store wrapping `AgentsTable` and `TogglesTable` (exported for tests). */
+export const SideAgentStore = sideAgentsPlugin.local("store", {
 	version: 1,
 	params: {},
 	members: {
@@ -387,6 +389,8 @@ function isInScratchRoot(machineHost: MachineHost, folder: string): boolean {
 }
 
 export default defineFacet((host, self) => {
+	serveSelections(host, [SideAgentSessions]);
+
 	// 1) Server-local SQLite store for side-agent records and per-project toggles.
 	host.serve(SideAgentStore, (_params, own) => {
 		const agents = own.table(AgentsTable);

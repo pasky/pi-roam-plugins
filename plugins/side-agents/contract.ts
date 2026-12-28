@@ -29,7 +29,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { MachineId } from "@earendil-works/pi-roam/v1/environments";
 import { AgentTools, ModelChoice, switchSchemas } from "@earendil-works/pi-roam/v1/harness";
-import { SAID_MAX } from "@earendil-works/pi-roam/v1/sessions";
+import { SAID_MAX, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { messages } from "./messages.ts";
 import { sideAgentsPlugin } from "./plugin.ts";
 
@@ -37,6 +37,13 @@ export { messages } from "./messages.ts";
 
 /** Maximum nesting depth: 1 = direct child / manual side agent, 2 = grandchild, 3 = great-grandchild (leaf). */
 export const MAX_AGENT_DEPTH = 3;
+
+/** Every live session's state, for the sidebar's folded subtrees; in id order, so activity never reorders its pages. */
+export const SideAgentSessions = sideAgentsPlugin.selection("sessions", {
+	kinds: [SessionWorkspace],
+	depth: "below",
+	sort: [],
+});
 
 /** The side-agent tools' switches (each matches its tool name under `pasky__side_agents__tools`). */
 export const SIDE_AGENT_SWITCHES = ["start", "list", "wait_any", "archive"] as const;

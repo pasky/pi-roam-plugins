@@ -3,10 +3,16 @@
 //   100% untouched.
 // - Uses CSS flex `order` + Pi Roam's native `--rail-depth` custom property on sibling `<li data-coding-item>` rows
 //   inside each `[data-coding-level] > ul` — NEVER reparenting DOM nodes, so React reconciliation stays intact.
+// - Hides the subtrees the person folded, and adds one element of its own to each side agent's line (before the row's
+//   link) for its badge (`rail-badge.tsx`): worktree number, agent id, fold.
 
-import { useEffect, useMemo } from "react";
+import { createPortal } from "@earendil-works/pi-roam/v1/web";
+import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SideAgentRecord } from "./contract.ts";
-import { computeNestedSessionOrder } from "./nesting-order.ts";
+import { computeNestedSessionOrder, descendantsAt } from "./nesting-order.ts";
+import { RailBadge } from "./rail-badge.tsx";
+import { useFolded, useSessionRows } from "./rail-state.ts";
 
 /** Extract numeric worktree slot index (e.g. `2` from `.../muaddib-agent-worktree-0002`), or `undefined`. */
 function worktreeSlotNumber(worktreePath: string): number | undefined {
@@ -25,11 +31,54 @@ function readBaseRailDepth(el: HTMLElement): number {
 	return Number.isFinite(parsed) ? parsed : 0;
 }
 
+const HOST = "data-pasky-side-agent-host";
+const FOLDED_AWAY = "data-pasky-side-agent-folded-away";
+
+/** A session row to badge: the element the badge is drawn into, and the side agents nested below the row. */
+type BadgePlace = { readonly host: HTMLElement; readonly session: string; readonly descendants: readonly string[] };
+
+/** The badge element of the row in `item`, made right before the row's link; `undefined` for a row with no link. */
+function hostIn(item: HTMLElement): HTMLElement | undefined {
+	const link = item.querySelector<HTMLElement>(":scope > * > [data-coding-row]");
+	if (link === null) return undefined;
+	const made = link.parentElement!.querySelector<HTMLElement>(`:scope > [${HOST}]`);
+	if (made !== null) return made;
+	const host = document.createElement("span");
+	host.setAttribute(HOST, "");
+	link.before(host);
+	return host;
+}
+
+/** Whether two passes found the same rows to badge. */
+function samePlaces(a: readonly BadgePlace[], b: readonly BadgePlace[]): boolean {
+	return (
+		a.length === b.length &&
+		a.every((place, i) => {
+			const other = b[i]!;
+			return (
+				place.host === other.host &&
+				place.session === other.session &&
+				place.descendants.join() === other.descendants.join()
+			);
+		})
+	);
+}
+
 /** Apply visual nesting to every rendered `[data-coding-level]` list in the sidebar. */
 function applySidebarNesting(
 	bySession: ReadonlyMap<string, SideAgentRecord>,
 	parentBySession: ReadonlyMap<string, string | null>,
-): void {
+	folded: ReadonlySet<string>,
+): readonly BadgePlace[] {
+	const places: BadgePlace[] = [];
+	const badge = (item: HTMLElement, session: string, descendants: readonly string[]) => {
+		if (!bySession.has(session) && descendants.length === 0) return;
+		const host = hostIn(item);
+		if (host !== undefined) places.push({ host, session, descendants });
+	};
+	// A pinned session stands alone: its children stay in the tree.
+	for (const item of document.querySelectorAll<HTMLElement>("[data-coding-pinned-item]"))
+		badge(item, item.getAttribute("data-coding-pinned-item")!, []);
 	const levels = document.querySelectorAll<HTMLElement>("[data-coding-places] [data-coding-level]");
 	for (const levelEl of levels) {
 		const ul = levelEl.querySelector<HTMLElement>(":scope > ul, :scope > div > ul");
@@ -78,6 +127,15 @@ function applySidebarNesting(
 			sessionItems.map((s) => s.id),
 			parentBySession,
 		);
+		const itemOf = new Map(sessionItems.map((s) => [s.id, s.el]));
+		const away = new Set<string>();
+		for (const [index, { id }] of ordered.entries()) {
+			const descendants = descendantsAt(ordered, index);
+			if (folded.has(id)) for (const each of descendants) away.add(each);
+			badge(itemOf.get(id)!, id, descendants);
+		}
+		for (const { id, el } of sessionItems)
+			if (el.hasAttribute(FOLDED_AWAY) !== away.has(id)) el.toggleAttribute(FOLDED_AWAY);
 		const hasNesting = ordered.some((entry) => entry.nestLevel > 0);
 
 		if (!hasNesting) {
@@ -101,8 +159,6 @@ function applySidebarNesting(
 			ul.setAttribute("data-pasky-side-agent-tree", "true");
 		}
 		const baseDepth = readBaseRailDepth(ul);
-		const byId = new Map(sessionItems.map((s) => [s.id, s.el]));
-
 		let order = 0;
 		for (const li of beforeSessions) {
 			const val = String(order++);
@@ -110,7 +166,7 @@ function applySidebarNesting(
 		}
 		for (let i = 0; i < ordered.length; i++) {
 			const { id, nestLevel } = ordered[i]!;
-			const li = byId.get(id);
+			const li = itemOf.get(id);
 			if (li === undefined) continue;
 			const val = String(order++);
 			if (li.style.order !== val) li.style.order = val;
@@ -155,9 +211,12 @@ function applySidebarNesting(
 			if (li.style.order !== val) li.style.order = val;
 		}
 	}
+	const live = new Set(places.map(({ host }) => host));
+	for (const host of document.querySelectorAll<HTMLElement>(`[${HOST}]`)) if (!live.has(host)) host.remove();
+	return places;
 }
 
-/** Headless controller keeping sidebar side-agent nesting synchronized with live `records`. */
+/** Keeps the sidebar's side-agent nesting, folds and badges in step with `records` and the rail as it is drawn. */
 export function RailNestingController({ records }: { readonly records: readonly SideAgentRecord[] }) {
 	const { bySession, parentBySession } = useMemo(() => {
 		const by = new Map<string, SideAgentRecord>();
@@ -170,35 +229,65 @@ export function RailNestingController({ records }: { readonly records: readonly 
 		}
 		return { bySession: by, parentBySession: parents };
 	}, [records]);
+	const sessions = useSessionRows();
+	const { folded, ready, setFolded } = useFolded();
+	const [places, setPlaces] = useState<readonly BadgePlace[]>([]);
+
+	// Arriving at a session shows its row: its parents unfold, once per arrival, so folding them again afterwards holds.
+	const route = useRoute();
+	const at = route.kind === "target" || route.kind === "at" ? route.target.workspace : undefined;
+	const arrived = useRef<string>(undefined);
+	useEffect(() => {
+		if (!ready || records.length === 0 || arrived.current === at) return;
+		arrived.current = at;
+		const seen = new Set<string>();
+		for (let up = at && parentBySession.get(at); up && !seen.has(up); up = parentBySession.get(up)) seen.add(up);
+		setFolded((now) => (now.some((id) => seen.has(id)) ? now.filter((id) => !seen.has(id)) : now));
+	}, [at, ready, records, parentBySession, setFolded]);
 
 	useEffect(() => {
 		let raf = 0;
-		let applying = false;
 		const run = () => {
 			raf = 0;
-			if (applying) return;
-			applying = true;
-			try {
-				applySidebarNesting(bySession, parentBySession);
-			} finally {
-				applying = false;
-			}
+			const found = applySidebarNesting(bySession, parentBySession, folded);
+			setPlaces((now) => (samePlaces(now, found) ? now : found));
 		};
-		const schedule = () => {
-			if (applying || raf !== 0) return;
-			raf = requestAnimationFrame(run);
-		};
-
 		run();
-
-		const observer = new MutationObserver(() => schedule());
-		const root = document.body;
-		observer.observe(root, { childList: true, subtree: true });
+		const observer = new MutationObserver(() => {
+			if (raf === 0) raf = requestAnimationFrame(run);
+		});
+		observer.observe(document.body, { childList: true, subtree: true });
 		return () => {
 			observer.disconnect();
 			if (raf !== 0) cancelAnimationFrame(raf);
 		};
-	}, [bySession, parentBySession]);
+	}, [bySession, parentBySession, folded]);
+	useEffect(
+		() => () => {
+			for (const host of document.querySelectorAll(`[${HOST}]`)) host.remove();
+			for (const item of document.querySelectorAll(`[${FOLDED_AWAY}]`)) item.removeAttribute(FOLDED_AWAY);
+		},
+		[],
+	);
 
-	return null;
+	const toggle = useCallback(
+		(session: string) =>
+			setFolded((now) => (now.includes(session) ? now.filter((id) => id !== session) : [...now, session])),
+		[setFolded],
+	);
+	return places.map(({ host, session, descendants }) => {
+		const record = bySession.get(session);
+		return createPortal(
+			<RailBadge
+				agentId={record?.agentId}
+				folded={folded.has(session)}
+				hidden={descendants.flatMap((id) => sessions.get(id) ?? [])}
+				name={sessions.get(session)?.name ?? ""}
+				onToggle={descendants.length === 0 ? undefined : () => toggle(session)}
+				slot={record === undefined ? undefined : worktreeSlotNumber(record.worktreePath)}
+			/>,
+			host,
+			session,
+		);
+	});
 }
