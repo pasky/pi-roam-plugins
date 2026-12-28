@@ -184,11 +184,7 @@ export default defineFacet((host) => {
 				advance: ({ changes }, ctx) => {
 					for (const [id, facts] of groupChanges(changes)) {
 						const emitted = tracker(open.durable, id).commit(facts, Date.now(), ctx);
-						for (const notice of emitted) {
-							// Keep-warm pings repeat while idle and update in place beside the countdown; discrete events go inline in chat.
-							if (notice.kind === "cacheWarming") continue;
-							void appendInlineNotice(open, id, notice);
-						}
+						for (const notice of emitted) void appendInlineNotice(open, id, notice);
 					}
 				},
 				end: () => {},

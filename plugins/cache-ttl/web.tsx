@@ -23,7 +23,6 @@ import "./cache.css";
 export default defineFacet((_host, self) => {
 	entryRenderer(self, CacheNoticeEntry, CacheNoticeRow);
 	composerPart(self, { slot: "below", part: cachePlugin.id("timer"), component: Countdown });
-	composerPart(self, { slot: "below", part: cachePlugin.id("notices"), component: Notices });
 	for (const name of Object.keys(preferences) as (keyof typeof preferences)[]) {
 		const preference = preferences[name];
 		preferenceView(self, {
@@ -109,7 +108,7 @@ function CountdownDock({ where }: Pick<ComposerButtonProps, "where">) {
 	);
 }
 
-/** Inline transcript row for cache misses, compaction costs, and dropped reasoning notices. */
+/** Inline transcript row for cache misses, cache warming, compaction costs, and dropped reasoning notices. */
 export function CacheNoticeRow({ entry }: EntryRendererProps<Notice>) {
 	const [cacheMisses] = usePreference(preferences.cacheMisses);
 	const [cacheWarming] = usePreference(preferences.cacheWarming);
@@ -122,38 +121,5 @@ export function CacheNoticeRow({ entry }: EntryRendererProps<Notice>) {
 		<div className="pasky-cache-inline-notice" data-kind={entry.data.kind} data-pasky-cache-inline-notice="">
 			<span>{entry.data.text}</span>
 		</div>
-	);
-}
-
-const NOTICE_MS = 180_000;
-
-function Notices({ where }: ComposerButtonProps) {
-	if (where.session === undefined || where.conversation === undefined) return null;
-	return <NoticesDock where={where} />;
-}
-
-/** Shows in-place keep-warm cost beside the countdown; discrete notices render inline in the chat transcript. */
-function NoticesDock({ where }: Pick<ComposerButtonProps, "where">) {
-	const [cacheWarming] = usePreference(preferences.cacheWarming);
-	const status = useStatus(where, cacheWarming === "on");
-	const anchorRef = useRef<HTMLSpanElement | null>(null);
-	const dockSlot = useDockMetaSlot(anchorRef, "cache-notices", 5);
-	const now = Date.now();
-	const visible = status?.notices.filter(({ kind, at }) => kind === "cacheWarming" && at + NOTICE_MS > now);
-	useWake(visible?.length ? visible[0]!.at + NOTICE_MS : undefined);
-	const pills = !visible?.length ? null : (
-		<output className="pasky-cache-notices">
-			{visible.map(({ kind, text }) => (
-				<span key={kind} data-kind={kind} title={text}>
-					{text}
-				</span>
-			))}
-		</output>
-	);
-	return (
-		<>
-			<span aria-hidden="true" data-pasky-below-anchor="" hidden ref={anchorRef} />
-			{dockSlot !== null ? (pills === null ? null : createPortal(pills, dockSlot)) : pills}
-		</>
 	);
 }

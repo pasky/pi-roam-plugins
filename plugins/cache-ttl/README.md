@@ -1,6 +1,6 @@
 # Cache TTL and notices
 
-An idle prompt-cache countdown in the dock row above the composer (to the right of the session summary and mood indicator, left of Share), plus inline transcript notices in chat for cache misses, compaction costs, and dropped reasoning (and an in-place keep-warm cost pill beside the countdown). Works per conversation, including subagents.
+An idle prompt-cache countdown in the dock row above the composer (to the right of the session summary and mood indicator, left of Share), plus inline transcript notices in chat for cache misses, cache warming, compaction costs, and dropped reasoning. Works per conversation, including subagents.
 
 **Settings → Your preferences → Preferences → Prompt cache and notices** has five independent switches, all on by default. These affect only what you see. The plugin never sends a keep-warm request, changes provider settings, or adds anything to the model's prompt context (inline notices are passive non-model transcript entries).
 
