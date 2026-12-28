@@ -37,25 +37,26 @@ And no, I didn't write the plugins by hand. I tell pi what bugs me and it fixes 
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/side-agent.png" alt="Start screen with the side agent switch on"><br>
-<b><a href="plugins/side-agents/README.md">side-agents</a></b><br>Parallel agents on one repo, each in its own worktree and branch. They can spawn more.
+<b><a href="plugins/side-agents/README.md">side-agents</a></b><br>
+Parallel agents on one repo, each in its own worktree and branch. They can spawn more.<br><br>
+<img src="docs/side-agent.png" alt="Start screen with the side agent switch on">
 </td>
 <td width="50%" valign="top">
-<img src="docs/modes.png" alt="Mode menu: smart, deep and best, each with its model"><br>
-<b><a href="plugins/modes/README.md">modes</a></b><br>Named model + thinking presets. <kbd>Ctrl</kbd>+<kbd>Space</kbd> to cycle, <code>@deep</code> to mention one.
+<b><a href="plugins/modes/README.md">modes</a></b><br>
+Named model + thinking presets. <kbd>Ctrl</kbd>+<kbd>Space</kbd> to cycle, <code>@deep</code> to mention one.<br><br>
+<img src="docs/modes.png" alt="Mode menu: smart, deep and best, each with its model">
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/sidebar.png" alt="Sidebar with numbered sessions and side agents nested below the session that started them"><br>
-<b><a href="plugins/rail/README.md">rail</a></b><br>Numbered sessions in the sidebar. <kbd>Cmd</kbd>+<kbd>E</kbd> <kbd>"</kbd> and a number jumps there, tmux style. Folded projects show if someone inside is working or stuck.
+<b><a href="plugins/rail/README.md">rail</a></b><br>
+Sessions get numbers. <kbd>Cmd</kbd>+<kbd>E</kbd> <kbd>"</kbd> and a number jumps there, tmux style.<br><br>
+<img src="docs/sidebar.png" alt="Sidebar with numbered sessions and side agents nested below the session that started them">
 </td>
 <td width="50%" valign="top">
-<img src="docs/summary.png" alt="One-line session summary above the prompt"><br>
-<b><a href="plugins/session-summary/README.md">session-summary</a></b><br>Sessions name themselves after what's going on in them. The same line sits above the prompt, for when you come back and have no idea.
-<br><br>
-<img src="docs/subagents.png" alt="List of archived subagents opened from the icon below the prompt"><br>
-<b><a href="plugins/archived-subagents/README.md">archived-subagents</a></b><br>Finished subagents stay one click away.
+<b><a href="plugins/archived-subagents/README.md">archived-subagents</a></b><br>
+Finished subagents stay one click away, in case you want to read what they really did.<br><br>
+<img src="docs/subagents.png" alt="List of archived subagents opened from the icon below the prompt">
 </td>
 </tr>
 </table>
@@ -64,7 +65,7 @@ And no, I didn't write the plugins by hand. I tell pi what bugs me and it fixes 
 
 [**inline-calls**](plugins/inline-calls/README.md): commands, scripts and diffs right in the chat, like in the pi CLI. No more clicking to see what it ran.
 
-<img src="docs/calls.png" width="600" alt="A shell command with its output and an edit with its diff, inline in the chat">
+![A shell command with its output and an edit with its diff, inline in the chat](docs/calls.png)
 
 [**quiet-work**](plugins/quiet-work/README.md): tool calls and thoughts step back, answers stand out. Scrollbar ticks take you to each one.
 
@@ -83,60 +84,68 @@ And no, I didn't write the plugins by hand. I tell pi what bugs me and it fixes 
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/quick-project.png" alt="Command menu listing folders to make a project of"><br>
-<b><a href="plugins/quick-project/README.md">quick-project</a></b><br><kbd>Cmd</kbd>+<kbd>K</kbd>, type a folder, and you have a project.
+<b><a href="plugins/session-summary/README.md">session-summary</a></b><br>
+Sessions name themselves after what's going on in them. The same line sits above the prompt, for when you come back and have no idea.<br><br>
+<img src="docs/summary.png" alt="One-line session summary above the prompt">
 </td>
 <td width="50%" valign="top">
-<img src="docs/things.png" alt="A chart the agent made, open beside the chat"><br>
-<b><a href="plugins/auto-open-things/README.md">auto-open-things</a></b><br>New widgets, boards and documents open beside the chat, even if you were elsewhere when they were made.
+<b><a href="plugins/auto-open-things/README.md">auto-open-things</a></b><br>
+New widgets, boards and documents open beside the chat, even if you were elsewhere when they were made.<br><br>
+<img src="docs/things.png" alt="A chart the agent made, open beside the chat">
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/chips.png" alt="A file chip selected, ready to copy"><br>
-<b><a href="plugins/chip-copy/README.md">chip-copy</a></b><br>Right-click a file chip to copy its full path.
+<b><a href="plugins/quick-project/README.md">quick-project</a></b><br>
+<kbd>Cmd</kbd>+<kbd>K</kbd>, type a folder, and you have a project.<br><br>
+<img src="docs/quick-project.png" alt="Command menu listing folders to make a project of">
 </td>
 <td width="50%" valign="top">
-<b><a href="plugins/keyboard-flow/README.md">keyboard-flow</a></b><br>The prompt keeps focus, <kbd>PageUp</kbd> scrolls the chat anyway, and one shortcut toggles the terminal.
-<br><br>
-<b><a href="plugins/keep-warm/README.md">keep-warm</a></b><br>Your last 10 sessions stay connected, so switching back is instant.
+<b><a href="plugins/chip-copy/README.md">chip-copy</a></b><br>
+Right-click a file chip to copy its full path.<br><br>
+<img src="docs/chips.png" alt="A file chip selected, ready to copy">
 </td>
 </tr>
 </table>
 
-### Tokens and money
+No picture, but you notice when they are gone:
+
+- [**keyboard-flow**](plugins/keyboard-flow/README.md): the prompt keeps focus, `PageUp` scrolls the chat anyway, and one shortcut toggles the terminal.
+- [**keep-warm**](plugins/keep-warm/README.md): your last 10 sessions stay connected, so switching back is instant.
+
+### Tokens and temperament
 
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/subscriptions-footer.png" alt="Quota used, time elapsed and a forecast for each account"><br>
-<b><a href="plugins/subscriptions/README.md">subscriptions</a></b><br>How much of your Codex or Claude quota is left, and whether it will last until the reset. Fork of <a href="https://github.com/rcarmo/pi-roam-plugins">Rui Carmo's</a>.
+<b><a href="plugins/subscriptions/README.md">subscriptions</a></b><br>
+How much of your Codex or Claude quota is left, and whether it will last until the reset. Fork of <a href="https://github.com/rcarmo/pi-roam-plugins">Rui Carmo's</a>.<br><br>
+<img src="https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/subscriptions-footer.png" alt="Quota used, time elapsed and a forecast for each account">
 </td>
 <td width="50%" valign="top">
-<img src="docs/cache.png" alt="Cache miss note below an answer and a five minute countdown above the prompt"><br>
-<b><a href="plugins/cache-ttl/README.md">cache-ttl</a></b><br>A countdown to your prompt cache going cold, and a note in the chat when a miss made you pay again.
-<br><br>
-<img src="docs/compaction.png" alt="Compaction rule for one model"><br>
-<b><a href="plugins/compaction/README.md">compaction</a></b><br>Set per model when to compact. A 1M context window doesn't mean you want to fill it.
+<b><a href="plugins/cache-ttl/README.md">cache-ttl</a></b><br>
+A countdown to your prompt cache going cold, and a note in the chat when a miss made you pay again.<br><br>
+<img src="docs/cache.png" alt="Cache miss note below an answer and a five minute countdown above the prompt">
 </td>
 </tr>
-</table>
-
-### Agent behavior
-
-<table>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/mood.png" alt="An answer with three moods on the way to finding a bug"><br>
-<b><a href="plugins/mood/README.md">mood</a></b><br>The agent shows how it feels, as an emoji.
+<b><a href="plugins/compaction/README.md">compaction</a></b><br>
+Set per model when to compact. A 1M context window doesn't mean you want to fill it.<br><br>
+<img src="docs/compaction.png" alt="Compaction rule for one model">
 </td>
 <td width="50%" valign="top">
-<b><a href="plugins/tool-tweaks/README.md">tool-tweaks</a></b><br>File edits and shell commands sent together run in order instead of racing.
-<br><br>
-<b><a href="plugins/sticky-defaults/README.md">sticky-defaults</a></b><br>Start a session with a different model and the project remembers it.
+<b><a href="plugins/mood/README.md">mood</a></b><br>
+The agent shows how it feels, as an emoji. Handy for spotting the one that is stuck.<br><br>
+<img src="docs/mood.png" alt="An answer with three moods on the way to finding a bug">
 </td>
 </tr>
 </table>
+
+And two quiet ones:
+
+- [**tool-tweaks**](plugins/tool-tweaks/README.md): file edits and shell commands sent together run in order instead of racing.
+- [**sticky-defaults**](plugins/sticky-defaults/README.md): start a session with a different model and the project remembers it.
 
 ## Install
 

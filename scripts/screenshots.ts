@@ -3,7 +3,7 @@
 // `SHOTS=chips,mood` takes only those.
 //
 // To add one, copy a `shot(...)` and add its plugin to `PLUGINS`. Then look at the picture: a scene can pass and still
-// be cropped wrong. For a README card crop about 600 px of the `NARROW` window; wider is unreadable there. Subagents
+// be cropped wrong. A README card is `card(y)` of the `NARROW` window: all of one size and scale. Subagents
 // run the script from its start, so spawn them with `tools: []`.
 
 import { mkdir, rm, writeFile } from "node:fs/promises";
@@ -65,9 +65,10 @@ const PLUGINS = [
 	"side-agents",
 ].map((name) => path(`plugins/${name}/`));
 const VIEWPORT = { width: 1200, height: 720, phone: false };
-/** A narrow window for the pictures shown at half the README's width, and its chat, right of the sidebar. */
-const NARROW = { width: 900, height: 720, phone: false };
-const chat = (y: number, height: number): Box => ({ x: 304, y, width: 596, height });
+/** A README card's picture: a phone-wide window shown nearly 1:1 at half the README's width, all of one height. */
+const CARD = { width: 460, height: 320 };
+const NARROW = { width: CARD.width, height: 720, phone: false };
+const card = (y: number, x = 0): Box => ({ x, y, ...CARD });
 const ONLY = process.env.SHOTS?.split(",");
 
 type Box = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
@@ -213,6 +214,13 @@ const answered = (text: string) =>
 /** Saves `box` of the viewport (all of it by default) at twice its size, once what moves has come to rest. */
 async function shoot(name: string, box: Box = { x: 0, y: 0, width: VIEWPORT.width, height: VIEWPORT.height }) {
 	await new Promise((done) => setTimeout(done, 1500));
+	// A frame, or a dark picture has no edge on a dark page.
+	await page.browser.evaluate(`(() => {
+		document.querySelector("#shot-frame")?.remove();
+		const frame = Object.assign(document.createElement("div"), { id: "shot-frame" });
+		frame.style.cssText = "position:fixed;box-sizing:border-box;pointer-events:none;z-index:2147483647;border:1px solid #4a515b;left:${box.x}px;top:${box.y}px;width:${box.width}px;height:${box.height}px";
+		document.documentElement.append(frame);
+	})()`);
 	const clip = { ...box, scale: 2 };
 	const { data } = (await page.browser.call("Page.captureScreenshot", { format: "png", clip })) as { data: string };
 	await writeFile(path(`docs/${name}.png`), Buffer.from(data, "base64"));
@@ -262,11 +270,11 @@ Two side agents are still at it: one compares PETG with PLA, the other redraws t
 	await page.browser.wait(`document.querySelectorAll("[data-pasky-side-agent-host]").length >= 5`);
 	await mouse("mouseMoved", 750, 520);
 	await shoot("session");
-	await shoot("sidebar", { x: 0, y: 72, width: 303, height: 365 });
+	await shoot("sidebar", card(72));
 
 	await page.browser.size(NARROW);
 	await summarize(main, "Bracket prints without supports in 1h 52m");
-	await shoot("summary", chat(535, 185));
+	await shoot("summary", card(400));
 
 	await visit(prints);
 	await page.browser.wait(`document.querySelector("[data-pasky-mode-trigger]") !== null`);
@@ -283,12 +291,12 @@ Two side agents are still at it: one compares PETG with PLA, the other redraws t
 	);
 	await page.browser.wait(`document.querySelector("[data-pasky-mode-popup]") === null`);
 	await page.browser.type("[data-composer] [contenteditable]", "print the hook lying flat instead, compare strength");
-	await shoot("side-agent", chat(112, 285));
+	await shoot("side-agent", card(112));
 	await pickMode();
-	await shoot("modes", chat(112, 285));
+	await shoot("modes", card(112));
 });
 
-shot("calls", NARROW, async () => {
+shot("calls", { ...VIEWPORT, width: 1134 }, async () => {
 	const model = await scripted([
 		callAnswer("bash", {
 			command: "printf 'retries = 1\\ntimeout = 30\\nbackoff = \"none\"\\n' > sync.toml && cat sync.toml",
@@ -304,7 +312,7 @@ shot("calls", NARROW, async () => {
 	await say(main, "the sync clients retry all at once, pls fix");
 	await visit(place, main);
 	await answered("jitter");
-	await shoot("calls", chat(110, 474));
+	await shoot("calls", { x: 304, y: 100, width: 830, height: 440 });
 });
 
 shot("chips", NARROW, async () => {
@@ -323,7 +331,7 @@ shot("chips", NARROW, async () => {
 	const at = { x: x + width / 2, y: y + height / 2, button: "right", clickCount: 1 };
 	await page.browser.call("Input.dispatchMouseEvent", { type: "mousePressed", ...at });
 	await page.browser.call("Input.dispatchMouseEvent", { type: "mouseReleased", ...at });
-	await shoot("chips", chat(108, 215));
+	await shoot("chips", card(90));
 });
 
 shot("cache", NARROW, async () => {
@@ -339,7 +347,7 @@ shot("cache", NARROW, async () => {
 	await answered("1,204");
 	await say(main, "should I block it?");
 	await answered("block it");
-	await shoot("cache", chat(412, 180));
+	await shoot("cache", { ...card(332), height: 388 });
 });
 
 shot("mood", { ...NARROW, height: 560 }, async () => {
@@ -355,7 +363,7 @@ shot("mood", { ...NARROW, height: 560 }, async () => {
 	await say(main, "why is the date test flaky?");
 	await visit(place, main);
 	await answered("Kathmandu");
-	await shoot("mood", chat(108, 300));
+	await shoot("mood", card(112));
 });
 
 shot("subagents", NARROW, async () => {
@@ -372,10 +380,10 @@ shot("subagents", NARROW, async () => {
 	await answered("three are back");
 	await page.browser.click("[data-pasky-archived-subagents-trigger]");
 	await page.browser.wait(`document.querySelector("[data-pasky-archived-subagents-list]") !== null`);
-	await shoot("subagents", chat(444, 276));
+	await shoot("subagents", card(400));
 });
 
-shot("things", { ...VIEWPORT, height: 460 }, async () => {
+shot("things", { ...VIEWPORT, width: 1000, height: 484 }, async () => {
 	const bars = [62, 71, 55, 80, 48, 90, 84]
 		.map((height, i) => `<i style="height:${height}%"><b>${"MTWTFSS"[i]}</b></i>`)
 		.join("");
@@ -391,7 +399,7 @@ shot("things", { ...VIEWPORT, height: 460 }, async () => {
 	await visit(place, main);
 	await answered("Charted");
 	await page.browser.wait(`document.querySelector("iframe") !== null`);
-	await shoot("things", { x: 304, y: 0, width: 896, height: 460 });
+	await shoot("things", { x: 304, y: 0, width: 696, height: 484 });
 });
 
 shot("quick-project", VIEWPORT, async () => {
@@ -407,7 +415,7 @@ shot("quick-project", VIEWPORT, async () => {
 	await page.browser.enter();
 	await new Promise((done) => setTimeout(done, 800));
 	await page.browser.call("Input.insertText", { text: `${home}/projects/s` });
-	await shoot("quick-project", { x: 214, y: 46, width: 772, height: 328 });
+	await shoot("quick-project", card(42, 212));
 });
 
 shot("compaction", NARROW, async () => {
@@ -422,5 +430,5 @@ shot("compaction", NARROW, async () => {
 	);
 	await page.open(`/w/${store.pi}/t/${thing}`);
 	await new Promise((done) => setTimeout(done, 2000));
-	await shoot("compaction", chat(180, 240));
+	await shoot("compaction", card(180));
 });
