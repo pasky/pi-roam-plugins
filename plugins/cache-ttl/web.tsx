@@ -1,4 +1,4 @@
-import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
+import { checkValue, defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { createPortal, useHeld, useMessages, useWatch } from "@earendil-works/pi-roam/v1/web";
 import {
 	PreferenceChoice,
@@ -6,9 +6,14 @@ import {
 	preferenceView,
 	usePreference,
 } from "@earendil-works/pi-roam/v1/web/preferences";
-import { type ComposerButtonProps, composerPart } from "@earendil-works/pi-roam/v1/web/transcript";
+import {
+	type ComposerButtonProps,
+	composerPart,
+	type EntryRendererProps,
+	entryRenderer,
+} from "@earendil-works/pi-roam/v1/web/transcript";
 import { useEffect, useReducer, useRef } from "react";
-import { CacheStatus, preferences } from "./contract.ts";
+import { CacheNoticeEntry, CacheStatus, type Notice, NoticeSchema, preferences } from "./contract.ts";
 import { useDockMetaSlot } from "./dock-slot.ts";
 import { formatRemaining } from "./logic.ts";
 import { messages } from "./messages.ts";
@@ -16,6 +21,7 @@ import { cachePlugin } from "./plugin.ts";
 import "./cache.css";
 
 export default defineFacet((_host, self) => {
+	entryRenderer(self, CacheNoticeEntry, CacheNoticeRow);
 	composerPart(self, { slot: "below", part: cachePlugin.id("timer"), component: Countdown });
 	composerPart(self, { slot: "below", part: cachePlugin.id("notices"), component: Notices });
 	for (const name of Object.keys(preferences) as (keyof typeof preferences)[]) {
@@ -103,6 +109,22 @@ function CountdownDock({ where }: Pick<ComposerButtonProps, "where">) {
 	);
 }
 
+/** Inline transcript row for cache misses, compaction costs, and dropped reasoning notices. */
+export function CacheNoticeRow({ entry }: EntryRendererProps<Notice>) {
+	const [cacheMisses] = usePreference(preferences.cacheMisses);
+	const [cacheWarming] = usePreference(preferences.cacheWarming);
+	const [compactionCosts] = usePreference(preferences.compactionCosts);
+	const [reasoningDrops] = usePreference(preferences.reasoningDrops);
+	if (checkValue(NoticeSchema, entry.data) !== undefined) return null;
+	const enabled = { cacheMisses, cacheWarming, compactionCosts, reasoningDrops };
+	if (enabled[entry.data.kind] !== "on") return null;
+	return (
+		<div className="pasky-cache-inline-notice" data-kind={entry.data.kind} data-pasky-cache-inline-notice="">
+			<span>{entry.data.text}</span>
+		</div>
+	);
+}
+
 const NOTICE_MS = 180_000;
 
 function Notices({ where }: ComposerButtonProps) {
@@ -110,18 +132,14 @@ function Notices({ where }: ComposerButtonProps) {
 	return <NoticesDock where={where} />;
 }
 
+/** Shows in-place keep-warm cost beside the countdown; discrete notices render inline in the chat transcript. */
 function NoticesDock({ where }: Pick<ComposerButtonProps, "where">) {
-	const enabled = {
-		cacheMisses: usePreference(preferences.cacheMisses)[0],
-		cacheWarming: usePreference(preferences.cacheWarming)[0],
-		compactionCosts: usePreference(preferences.compactionCosts)[0],
-		reasoningDrops: usePreference(preferences.reasoningDrops)[0],
-	};
-	const status = useStatus(where, Object.values(enabled).includes("on"));
+	const [cacheWarming] = usePreference(preferences.cacheWarming);
+	const status = useStatus(where, cacheWarming === "on");
 	const anchorRef = useRef<HTMLSpanElement | null>(null);
 	const dockSlot = useDockMetaSlot(anchorRef, "cache-notices", 5);
 	const now = Date.now();
-	const visible = status?.notices.filter(({ kind, at }) => enabled[kind] === "on" && at + NOTICE_MS > now);
+	const visible = status?.notices.filter(({ kind, at }) => kind === "cacheWarming" && at + NOTICE_MS > now);
 	useWake(visible?.length ? visible[0]!.at + NOTICE_MS : undefined);
 	const pills = !visible?.length ? null : (
 		<output className="pasky-cache-notices">

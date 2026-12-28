@@ -14,16 +14,19 @@ export const preferences = {
 	reasoningDrops: toggle("reasoning-drops"),
 };
 
-const Notice = obj({
+export const NoticeSchema = obj({
 	kind: oneOf("cacheMisses", "cacheWarming", "compactionCosts", "reasoningDrops"),
 	at: int(),
 	text: str(),
 });
-export type Notice = Static<typeof Notice>;
+export type Notice = Static<typeof NoticeSchema>;
+
+/** Passive non-model transcript entry for inline cache/compaction/reasoning notices in chat. */
+export const CacheNoticeEntry = cachePlugin.entry<Notice>("notice");
 
 const Status = obj({
 	countdown: opt(obj({ expires: int(), approximate: bool() })),
-	notices: arr(Notice),
+	notices: arr(NoticeSchema),
 });
 export type Status = Static<typeof Status>;
 

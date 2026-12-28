@@ -5,7 +5,7 @@ import { BACKGROUND_CONTEXT as ctx, until, withTicks } from "@earendil-works/pi-
 import { conversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { TEST_MODEL_PROVIDER, testHarness, testServer, within } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage } from "@earendil-works/pi-roam/v1/worker";
-import { CacheStatus } from "../contract.ts";
+import { CacheNoticeEntry, CacheStatus } from "../contract.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const PROVIDERS = fileURLToPath(
@@ -51,6 +51,18 @@ it("publishes diagnostics and measured manual compaction through the read-only c
 			);
 			assert.match(result.notices.at(-1)!.text, /^Compaction: .* tokens billed/);
 			assert.ok(!result.notices.some((n) => n.kind === "cacheWarming"));
+			// Verify passive non-model inline notice entries were written into the transcript for both events.
+			let inlineEntries: readonly { kind: string; data?: unknown; model?: unknown }[] = [];
+			for (let attempt = 0; attempt < 20; attempt++) {
+				const page = await main.entries({ order: "ascending" }, 50, undefined, ctx);
+				inlineEntries = page.items.filter((e) => e.kind === CacheNoticeEntry.kind);
+				if (inlineEntries.length >= 2) break;
+				await new Promise((r) => setTimeout(r, 25));
+			}
+			assert.equal(inlineEntries.length, 2);
+			assert.equal(inlineEntries[0]!.model, undefined, "inline notice carries no model message");
+			assert.match((inlineEntries[0]!.data as { text: string }).text, /OpenAI dropped 1 reasoning item: expired/);
+			assert.match((inlineEntries[1]!.data as { text: string }).text, /^Compaction: .* tokens billed/);
 			assert.deepEqual(
 				h.errors.filter(({ kind }) => !kind.startsWith("registry_")),
 				[],
@@ -102,6 +114,17 @@ it("hydrates prior history before the first request on a cold conversation so id
 				result.notices.find((n) => n.kind === "cacheMisses")!.text,
 				/^Cache miss after 10m idle: \d+k tokens re-billed/,
 			);
+			// Verify the cache miss was also appended as a passive inline transcript entry.
+			let missEntry: { kind: string; data?: unknown; model?: unknown } | undefined;
+			for (let attempt = 0; attempt < 20; attempt++) {
+				const page = await cold.entries({ order: "descending" }, 10, undefined, ctx);
+				missEntry = page.items.find((e) => e.kind === CacheNoticeEntry.kind);
+				if (missEntry) break;
+				await new Promise((r) => setTimeout(r, 25));
+			}
+			assert.ok(missEntry !== undefined, "inline cache miss entry written to transcript");
+			assert.equal(missEntry.model, undefined);
+			assert.match((missEntry.data as { text: string }).text, /^Cache miss after 10m idle: \d+k tokens re-billed/);
 		} finally {
 			await h.close(ctx);
 		}

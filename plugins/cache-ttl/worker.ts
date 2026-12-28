@@ -1,6 +1,7 @@
 // A worker watches committed spend even while nobody is looking: the provider keeps warming then too.
 import {
 	type Api,
+	BACKGROUND_CONTEXT,
 	type Context,
 	contribute,
 	defineFacet,
@@ -34,7 +35,7 @@ import {
 	SessionHarness,
 	thingHarness,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { CacheStatus, type Status } from "./contract.ts";
+import { CacheNoticeEntry, CacheStatus, type Notice, type Status } from "./contract.ts";
 import type { CacheModel } from "./logic.ts";
 import { cachePlugin } from "./plugin.ts";
 import { type Changes, Tracker } from "./tracker.ts";
@@ -138,6 +139,21 @@ async function restore(
 	}
 }
 
+/** Append a passive non-model transcript entry outside Durable's synchronous commit-adoption callback. */
+async function appendInlineNotice(open: OpenHarness, id: ConversationId, notice: Notice): Promise<void> {
+	try {
+		await Promise.resolve();
+		const conversation = await open.durable.conversation(id, BACKGROUND_CONTEXT);
+		if (!conversation) return;
+		await conversation.submit(
+			{ type: "write", entry: { kind: CacheNoticeEntry.kind, data: notice } },
+			BACKGROUND_CONTEXT,
+		);
+	} catch {
+		// Ignore writes rejected while a harness is read-only or closing.
+	}
+}
+
 export default defineFacet((host) => {
 	const sessions = new WeakMap<Harness, Map<ConversationId, Tracker>>();
 	function tracker(harness: Harness, id: ConversationId) {
@@ -166,8 +182,14 @@ export default defineFacet((host) => {
 			if (!open) return;
 			observation = open.durable.observeCommits({
 				advance: ({ changes }, ctx) => {
-					for (const [id, facts] of groupChanges(changes))
-						tracker(open.durable, id).commit(facts, Date.now(), ctx);
+					for (const [id, facts] of groupChanges(changes)) {
+						const emitted = tracker(open.durable, id).commit(facts, Date.now(), ctx);
+						for (const notice of emitted) {
+							// Keep-warm pings repeat while idle and update in place beside the countdown; discrete events go inline in chat.
+							if (notice.kind === "cacheWarming") continue;
+							void appendInlineNotice(open, id, notice);
+						}
+					}
 				},
 				end: () => {},
 			});

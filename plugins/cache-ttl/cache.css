@@ -154,3 +154,29 @@ div:has(> [data-main-foot] [data-pasky-dock-meta] > [data-pasky-dock-item] > *) 
 	min-inline-size: 0;
 	max-inline-size: 100%;
 }
+
+/* Inline transcript rows for cache misses, compaction costs, and dropped reasoning. */
+[data-row-key]:has(> [data-transcript-entry="pasky.cache-ttl.notice"]:empty) {
+	display: none;
+}
+
+.pasky-cache-inline-notice {
+	display: flex;
+	align-items: center;
+	min-inline-size: 0;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	letter-spacing: var(--semantic-typography-ui-tertiary-letter-spacing);
+	font-variant-numeric: tabular-nums;
+}
+
+.pasky-cache-inline-notice > span {
+	padding: 3px 8px;
+	border-radius: var(--semantic-dimension-radius-small);
+	background: var(--semantic-color-background-fill-secondary);
+	overflow-wrap: anywhere;
+}
+
+.pasky-cache-inline-notice:not([data-kind="cacheWarming"]) > span {
+	box-shadow: inset 2px 0 color-mix(in srgb, var(--semantic-color-text-warning) 55%, transparent);
+}

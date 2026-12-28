@@ -112,10 +112,11 @@ export class Tracker {
 
 	#lastMessage: AssistantMessage | undefined;
 
-	commit(changes: Changes, now: number, context: Context) {
+	commit(changes: Changes, now: number, context: Context): readonly Notice[] {
 		const { live, agent, ledger, entries, compaction } = changes;
 		// Stream partials and tool progress do not tick the UI.
-		if (!ledger && !entries && !compaction && !agent && busy(live) === this.#busy) return;
+		if (!ledger && !entries && !compaction && !agent && busy(live) === this.#busy) return [];
+		const emitted: Notice[] = [];
 		const before = this.observers.size ? this.status() : undefined;
 		const wasBusy = this.#busy === true;
 		if (live) this.#busy = busy(live);
@@ -133,7 +134,7 @@ export class Tracker {
 			}
 			if (compaction.terminal) {
 				this.#compactions.delete(compaction.id);
-				if (sum.tokens) this.#notice("compactionCosts", formatCompaction(sum.tokens, sum.cost), now);
+				if (sum.tokens) this.#notice("compactionCosts", formatCompaction(sum.tokens, sum.cost), now, emitted);
 			} else if (sum.tokens) this.#compactions.set(compaction.id, sum);
 		} else if (changes.usageOnly && deltas.length === 1) {
 			// pi.providers writes only pi.usage for its one-token replays. No event or send timestamp is stored.
@@ -143,11 +144,11 @@ export class Tracker {
 				this.#previous = { ...this.#previous, timestamp: now, prompt: delta.prompt, reportedCache: true };
 				this.#entry = { ...entry, expires: now + entry.ttlMs };
 				this.#warmCost += delta.cost;
-				this.#notice("cacheWarming", formatWarm(this.#warmCost), now);
+				this.#notice("cacheWarming", formatWarm(this.#warmCost), now, emitted);
 			}
 		}
 		if (entries) {
-			for (const entry of entries) this.#record(entry, undefined, now);
+			for (const entry of entries) this.#record(entry, undefined, now, emitted);
 		}
 		// Keep notices emitted during a multi-step run alive through the run and anchor expiry to run completion.
 		if (this.#runNoticeKinds.size > 0 && ((wasBusy && !this.#busy) || (this.#busy && hasAnswer))) {
@@ -156,25 +157,28 @@ export class Tracker {
 			);
 			if (wasBusy && !this.#busy) this.#runNoticeKinds.clear();
 		}
-		if (!before) return;
+		if (!before) return emitted;
 		const value = this.status();
 		if (
 			before.notices === value.notices &&
 			before.countdown?.expires === value.countdown?.expires &&
 			before.countdown?.approximate === value.countdown?.approximate
 		)
-			return;
+			return emitted;
 		for (const observer of this.observers)
 			observer.advance({ kind: "value", value, retired: false, ops: [["r", value]] }, context);
+		return emitted;
 	}
 
-	#notice(kind: Notice["kind"], text: string | undefined, at: number) {
+	#notice(kind: Notice["kind"], text: string | undefined, at: number, emitted?: Notice[]) {
 		if (!text) return;
-		this.#notices = [...this.#notices.filter((notice) => notice.kind !== kind), { kind, text, at }];
+		const notice: Notice = { kind, text, at };
+		this.#notices = [...this.#notices.filter((item) => item.kind !== kind), notice];
 		if (this.#busy) this.#runNoticeKinds.add(kind);
+		emitted?.push(notice);
 	}
 
-	#record(entry: EntryRecord, recovered: Request | undefined, now: number | undefined) {
+	#record(entry: EntryRecord, recovered: Request | undefined, now: number | undefined, emitted?: Notice[]) {
 		if (entry.id <= this.#lastEntry) return;
 		if (entry.head !== undefined) {
 			this.#lastEntry = entry.id;
@@ -192,8 +196,13 @@ export class Tracker {
 		const matched = request?.model === message.model ? request : undefined;
 		const drop = droppedReasoning(message);
 		if (now !== undefined) {
-			this.#notice("cacheMisses", cacheMiss(this.#previous, message, matched?.settings.readPerMillion ?? 0), now);
-			this.#notice("reasoningDrops", formatDrop(drop, this.#drop), now);
+			this.#notice(
+				"cacheMisses",
+				cacheMiss(this.#previous, message, matched?.settings.readPerMillion ?? 0),
+				now,
+				emitted,
+			);
+			this.#notice("reasoningDrops", formatDrop(drop, this.#drop), now, emitted);
 		}
 		this.#previous = baseline(message, this.#previous);
 		this.#drop = drop;
