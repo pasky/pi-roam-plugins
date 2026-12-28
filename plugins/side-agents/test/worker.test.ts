@@ -164,33 +164,34 @@ it("auto-reports child completion to parent, supports send/status/stop/archive w
 		);
 		const childModel = { provider: childProvider, model: "faux-1", thinking: "off" };
 
-		// Script 1 on parent: start child, verify non-child auth refusals, and end turn (no polling).
+		// Script 1 on parent: start child (using reserved hint "parent" -> should deduplicate to "parent-2"),
+		// verify each unauthorized non-child call is refused independently, and end turn (no polling).
 		const startScript = `
-			const child = await ${tool("start")}({ description: "hello from parent", branchHint: "kid", model: ${JSON.stringify(childModel)} });
-			const unauthorized = {};
+			const child = await ${tool("start")}({ description: "hello from parent", branchHint: "parent", model: ${JSON.stringify(childModel)} });
+			const refused = {};
 			for (const [k, fn] of [
 				["send", () => ${tool("send")}({ target: ${JSON.stringify(h.session)}, message: "nope" })],
 				["status", () => ${tool("status")}({ target: ${JSON.stringify(h.session)} })],
 				["stop", () => ${tool("stop")}({ target: ${JSON.stringify(h.session)} })],
 			]) {
-				try { await fn(); unauthorized[k] = "allowed"; }
-				catch (e) { unauthorized[k] = String(e.message ?? e); }
+				try { await fn(); refused[k] = false; }
+				catch (e) { refused[k] = /not a direct child/i.test(String(e.message ?? e)); }
 			}
-			return { agentId: child.agentId, unauthorized };`;
+			return { agentId: child.agentId, refused };`;
 
-		// Script 2 on parent (triggered after receiving Child answer #1): send follow-up to child.
+		// Script 2 on parent: send follow-up to child using its allocated agentId ("parent-2").
 		const sendScript = `
-			const sent = await ${tool("send")}({ target: "kid", message: "follow up from parent" });
+			const sent = await ${tool("send")}({ target: "parent-2", message: "follow up from parent" });
 			return { sent };`;
 
-		// Script 3 on parent (triggered after receiving Child answer #2): inspect status (default 3 entries), stop, archive.
+		// Script 3 on parent: inspect status (default 3 entries), stop, archive.
 		const finishScript = `
 			const list = await ${tool("list")}({});
 			const kid = list.children[0];
 			const st = await ${tool("status")}({ target: kid.agentId });
 			const stopped = await ${tool("stop")}({ target: kid.agentId });
 			const done = await ${tool("archive")}({ sessions: [kid.session, ${JSON.stringify(h.session)}] });
-			return { stCount: st.events.length, stopped: stopped.stopped, archivedCount: done.archived.length, refusedReason: done.refused[0]?.reason };`;
+			return { stCount: st.events.length, stState: st.state, stopped: stopped.stopped, archivedCount: done.archived.length, refusedReason: done.refused[0]?.reason };`;
 
 		const parentProvider = await testModelProvider(
 			t,
@@ -270,33 +271,52 @@ it("auto-reports child completion to parent, supports send/status/stop/archive w
 			throw new Error(`Timed out waiting for ${label}: ${JSON.stringify(lastEvents, null, 2)}`);
 		};
 
-		// Turn 1: parent starts child; child auto-reports "Child answer #1" back to parent.
+		const waitParentIdle = async () => {
+			for (let i = 0; i < 150; i++) {
+				const tail = await t.host.root(async (ctx) => {
+					const inspect = await ctx.get(SideAgentInspect, { session: parentSession });
+					try {
+						return await inspect.tail({ entries: 1 }, ctx);
+					} finally {
+						inspect.release();
+					}
+				}, context);
+				if (tail.state === "idle") return;
+				await new Promise((r) => setTimeout(r, 50));
+			}
+			throw new Error("Timed out waiting for parent session to become idle");
+		};
+
+		// Turn 1: parent starts child (hint "parent" -> reserved, deduplicates to "parent-2"); child auto-reports "Child answer #1".
 		await sendToParent("Step 1: start child", "test-parent-1");
 		await waitForParentEvent(
-			(s) => s.includes("[side-agent kid · answered") && s.includes("Child answer #1"),
+			(s) => s.includes("[side-agent parent-2 · answered") && s.includes("Child answer #1"),
 			"Child answer #1 auto-report",
 		);
-		// Wait until parent is idle before kicking Turn 2 so script steps stay aligned.
 		await waitForParentEvent((s) => s.includes("Spawned child."), "Turn 1 completion");
+		await waitParentIdle();
 
-		// Turn 2: parent calls send({ target: "kid", ... }); child inspects parent status, pings parent, and auto-reports "Child answer #2".
+		// Turn 2: parent calls send({ target: "parent-2", ... }); child inspects parent status, pings parent, and auto-reports "Child answer #2".
 		await sendToParent("Step 2: follow up", "test-parent-2");
 		await waitForParentEvent((s) => s.includes("Child ping to parent"), "child -> parent send");
 		await waitForParentEvent(
-			(s) => s.includes("[side-agent kid · answered") && s.includes("Child answer #2"),
+			(s) => s.includes("[side-agent parent-2 · answered") && s.includes("Child answer #2"),
 			"Child answer #2 auto-report",
 		);
 		await waitForParentEvent((s) => s.includes("Sent follow-up."), "Turn 2 completion");
+		await waitParentIdle();
 
 		// Turn 3: parent inspects status (default 3 entries), stops idle child, and archives.
 		await sendToParent("Step 3: status and archive", "test-parent-3");
 		const events = await waitForParentEvent((s) => s.includes("All finished."), "Turn 3 completion");
 
-		// Verify unauthorized refusals and status/stop/archive outputs via parent's tool results.
+		// Verify all 3 unauthorized refusals independently, reserved "parent" slug deduplication, and status/stop/archive outputs.
 		const toolResults = events.filter((e) => e.kind === "pi.tool-result");
 		assert.ok(toolResults.length >= 3, `expected >= 3 codemode results, got ${toolResults.length}`);
-		assert.match(toolResults[0]!.summary, /not a direct child/i);
+		assert.match(toolResults[0]!.summary, /"agentId":"parent-2"/);
+		assert.match(toolResults[0]!.summary, /"refused":\{"send":true,"status":true,"stop":true\}/);
 		assert.match(toolResults[2]!.summary, /"stCount":3/);
+		assert.match(toolResults[2]!.summary, /"stState":"idle"/);
 		assert.match(toolResults[2]!.summary, /"stopped":false/);
 		assert.match(toolResults[2]!.summary, /"archivedCount":1/);
 		assert.match(toolResults[2]!.summary, /not a side agent this session spawned/);
@@ -316,7 +336,7 @@ it("auto-reports child completion to parent, supports send/status/stop/archive w
 			}
 		}, context);
 
-		assert.equal(childRec.agentId, "kid");
+		assert.equal(childRec.agentId, "parent-2");
 		// Also verify `status` default tail size (<= 3 entries) directly via SideAgentInspect on the child once restored.
 		const lock = join(childRec.worktreePath, ".pi/active.lock");
 		const lockBecomes = async (present: boolean) => {

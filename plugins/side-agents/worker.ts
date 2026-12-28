@@ -94,8 +94,8 @@ const SIDE_AGENTS_DESCRIPTION =
 
 const SIDE_AGENTS_INSTRUCTIONS =
 	"Use for long-running work isolated in its own git worktree and branch (e.g. standalone features, parallel edits) " +
-	"instead of hand-rolling worktrees for subagents. start and send answer at once and deliver the child's final answer, " +
-	"error, or stop back automatically — finish the script and end your turn; never poll. " +
+	"instead of hand-rolling worktrees for subagents. After setup, start and send return immediately and deliver the " +
+	"child's final answer, error, or stop back automatically — finish the script and end your turn; never poll. " +
 	"Use status for recent transcript entries, stop to interrupt, archive when done.";
 
 const MODES_KIND_NAME = "pasky.modes.modes";
@@ -104,6 +104,7 @@ const DEFAULT_TAIL_ENTRIES = 3;
 const MAX_EVENT_CHARS = 500;
 const MAX_ERROR_EVENT_CHARS = 300;
 const MAX_TOTAL_TAIL_CHARS = 10_000;
+const REPORT_RETRY_DELAYS_MS = [0, 1_000, 4_000] as const;
 const SERVER_ONLY = deny("side-agents: inspect is server-only");
 
 function truncate(text: string, max: number): string {
@@ -167,11 +168,7 @@ function summarizeEntry(entry: RawEntry, maxChars = MAX_EVENT_CHARS): StatusEven
 			}
 		}
 	} else if (entry.data !== undefined && entry.data !== null) {
-		try {
-			parts.push(JSON.stringify(entry.data));
-		} catch {
-			parts.push("(data)");
-		}
+		parts.push("(non-message entry)");
 	}
 
 	const summary = truncate(parts.join("\n") || "(empty)", maxChars);
@@ -519,8 +516,17 @@ export default defineFacet((host) => {
 							});
 						}
 
+						const liveState =
+							live?.run !== undefined
+								? ("busy" as const)
+								: live?.runFailure?.reason === "aborted"
+									? ("stopped" as const)
+									: live?.runFailure !== undefined
+										? ("failed" as const)
+										: ("idle" as const);
+
 						return {
-							state: live?.run !== undefined ? ("busy" as const) : ("idle" as const),
+							state: liveState,
 							...(live?.run !== undefined ? { turns: live.run.turns } : {}),
 							events: boundEvents(items),
 						};
@@ -677,69 +683,81 @@ export default defineFacet((host) => {
 								if (current == null || !current.known) return;
 								if (api.conversationId !== conversationId(current.main)) return;
 
-								// Only auto-report runs started by the parent session (skips human-only chats in the child,
-								// while still reporting runs started by parent even if a person steered mid-run).
+								// Only auto-report runs that included an input from the parent session (covers queued writes and
+								// parent steering into an existing run, while still skipping human-only chats in the child).
 								if (end.first === undefined) return;
-								const firstEntry = await api.entry(end.first, context);
-								if (firstEntry === undefined) return;
-								const author = inputAuthor(firstEntry);
-								if (author?.kind !== "agent" || author.session !== record.parentSession) return;
+								const runQuery =
+									end.last !== undefined
+										? { minEntryId: end.first, maxEntryId: end.last, order: "ascending" as const }
+										: { minEntryId: end.first, order: "ascending" as const };
+								const runPage = await api.entries(runQuery, 30, undefined, context);
+								const hasParentInput = runPage.items.some((entry) => {
+									const author = inputAuthor(entry);
+									return author?.kind === "agent" && author.session === record.parentSession;
+								});
+								if (!hasParentInput) return;
 
 								const session = runtime.value.session;
-								if (end.kind === "answered") {
-									const answerEntry = await api.entry(AssistantEntry, end.answer, context);
-									const message = answerEntry?.model?.[0];
-									const text =
-										message?.role === "assistant"
-											? message.content
-													.flatMap((block) => (block.type === "text" ? [block.text] : []))
-													.join("")
-											: "";
-									await chord(async (ctx) => {
-										const remote = await ctx.get(SideAgentWorker, { session });
-										try {
-											await remote.reportRunEnd(
-												{
+								const payload =
+									end.kind === "answered"
+										? await (async () => {
+												const answerEntry = await api.entry(AssistantEntry, end.answer, context);
+												const message = answerEntry?.model?.[0];
+												const text =
+													message?.role === "assistant"
+														? message.content
+																.flatMap((block) => (block.type === "text" ? [block.text] : []))
+																.join("")
+														: "";
+												return {
 													taskId: String(end.taskId),
-													kind: "answered",
+													kind: "answered" as const,
 													text,
-												},
-												ctx,
-											);
-										} finally {
-											remote.release();
-										}
-									}, context);
-								} else {
-									let events: StatusEvent[] | undefined;
-									if (end.last !== undefined) {
-										const page = await api.entries(
-											{ minEntryId: end.first, maxEntryId: end.last, order: "descending" },
-											DEFAULT_TAIL_ENTRIES,
-											undefined,
-											context,
-										);
-										events = [...page.items]
-											.reverse()
-											.map((entry) => summarizeEntry(entry, MAX_ERROR_EVENT_CHARS));
-									}
-									await chord(async (ctx) => {
-										const remote = await ctx.get(SideAgentWorker, { session });
-										try {
-											await remote.reportRunEnd(
-												{
+												};
+											})()
+										: await (async () => {
+												let events: StatusEvent[] | undefined;
+												if (end.last !== undefined) {
+													const page = await api.entries(
+														{ minEntryId: end.first, maxEntryId: end.last, order: "descending" },
+														DEFAULT_TAIL_ENTRIES,
+														undefined,
+														context,
+													);
+													events = [...page.items]
+														.reverse()
+														.map((entry) => summarizeEntry(entry, MAX_ERROR_EVENT_CHARS));
+												}
+												return {
 													taskId: String(end.taskId),
-													kind: "unanswered",
+													kind: "unanswered" as const,
 													reason: end.reason,
 													...(end.detail !== undefined ? { detail: end.detail } : {}),
 													...(events && events.length > 0 ? { events } : {}),
-												},
-												ctx,
-											);
-										} finally {
-											remote.release();
-										}
-									}, context);
+												};
+											})();
+
+								// Bounded retry on transient delivery failures; deterministic `taskId` prevents duplicates.
+								for (let attempt = 0; attempt < REPORT_RETRY_DELAYS_MS.length; attempt++) {
+									const delay = REPORT_RETRY_DELAYS_MS[attempt]!;
+									if (delay > 0) {
+										if (context.abortSignal?.aborted) return;
+										await new Promise((resolve) => setTimeout(resolve, delay));
+										if (context.abortSignal?.aborted) return;
+									}
+									try {
+										const res = await chord(async (ctx) => {
+											const remote = await ctx.get(SideAgentWorker, { session });
+											try {
+												return await remote.reportRunEnd(payload, ctx);
+											} finally {
+												remote.release();
+											}
+										}, context);
+										if (res.delivered || res.permanent) return;
+									} catch (error) {
+										if (attempt === REPORT_RETRY_DELAYS_MS.length - 1) throw error;
+									}
 								}
 							} catch (error) {
 								if (!context.abortSignal?.aborted) {

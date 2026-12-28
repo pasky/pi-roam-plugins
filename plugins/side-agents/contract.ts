@@ -165,7 +165,7 @@ export type StatusResult = Static<typeof StatusResult>;
 
 /** Result of `SideAgentInspect.tail` from a session's worker. */
 export const TailResult = obj({
-	state: oneOf("idle", "busy"),
+	state: oneOf("idle", "busy", "failed", "stopped"),
 	turns: opt(int({ min: 0 })),
 	events: arr(StatusEvent),
 });
@@ -353,7 +353,7 @@ export const SideAgentDirectory = sideAgentsPlugin.remote("directory", {
  * started from "What do you want to do?" with the Side agent toggle ON, and await slow `.pi/side-agent-start.sh` runs.
  */
 export const SideAgentWorker = sideAgentsPlugin.remote("worker", {
-	version: 2,
+	version: 3,
 	params: { session: SessionId },
 	hostAddress: () => Server(),
 	admission: obj({}),
@@ -369,7 +369,7 @@ export const SideAgentWorker = sideAgentsPlugin.remote("worker", {
 			AutoProvisionResult,
 		),
 		awaitStartScript: method(obj({}), StartScriptResult),
-		reportRunEnd: method(RunEndReport, obj({ delivered: bool() })),
+		reportRunEnd: method(RunEndReport, obj({ delivered: bool(), permanent: opt(bool()) })),
 	},
 });
 
@@ -378,7 +378,7 @@ export const SideAgentWorker = sideAgentsPlugin.remote("worker", {
  * inspection (`status`). Admitted strictly for the server principal.
  */
 export const SideAgentInspect = sideAgentsPlugin.remote("inspect", {
-	version: 1,
+	version: 2,
 	params: { session: SessionId },
 	hostAddress: ({ session }) => Session({ session }),
 	admission: obj({}),

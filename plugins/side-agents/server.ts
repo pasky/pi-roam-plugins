@@ -76,7 +76,13 @@ import {
 	scratchRootOf,
 } from "@earendil-works/pi-roam/v1/server/environments";
 import { nearestDefaults, SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
-import { AgentKind, SessionControl, type SessionSummary, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import {
+	AgentKind,
+	SAID_MAX,
+	SessionControl,
+	type SessionSummary,
+	SessionWorkspace,
+} from "@earendil-works/pi-roam/v1/sessions";
 import {
 	type ArchiveResult,
 	type AutoProvisionResult,
@@ -121,6 +127,8 @@ const HINT_TTL_MS = 30_000;
 const STATUS_INSPECT_TIMEOUT_MS = 5_000;
 const DEFAULT_STATUS_ENTRIES = 3;
 const MAX_ERROR_TAIL_CHARS = 1_000;
+const REPORT_MAX_CHARS = Math.max(1_000, SAID_MAX - 256);
+const RESERVED_AGENT_IDS = ["parent"] as const;
 
 /** Run `fn` with a bounded timeout joined to `parent` so worker inspection/delivery never stalls indefinitely. */
 async function withTimeout<T>(
@@ -208,26 +216,30 @@ function formatRunEndReport(record: SideAgentRecord, report: RunEndReport): stri
 	const outcome = report.kind === "answered" ? "answered" : report.reason === "aborted" ? "stopped" : "failed";
 	const header = `[side-agent ${record.agentId} · ${outcome} · branch ${record.branch} · session ${record.session}]`;
 
+	let full: string;
 	if (report.kind === "answered") {
 		const body = report.text?.trim();
-		return `${header}\n\n${body && body.length > 0 ? body : "(no text response)"}`;
-	}
+		full = `${header}\n\n${body && body.length > 0 ? body : "(no text response)"}`;
+	} else {
+		const reasonText = `${report.reason ?? "unknown"}${report.detail ? `: ${report.detail}` : ""}`;
+		const lines: string[] = [header, "", `Run ended without an answer (${reasonText}).`];
 
-	const reasonText = `${report.reason ?? "unknown"}${report.detail ? `: ${report.detail}` : ""}`;
-	const lines: string[] = [header, "", `Run ended without an answer (${reasonText}).`];
-
-	if (report.events && report.events.length > 0) {
-		lines.push("", "Recent entries:");
-		let used = 0;
-		for (const ev of report.events) {
-			const line = `- [${ev.kind}] ${ev.summary}`;
-			if (used + line.length > MAX_ERROR_TAIL_CHARS) break;
-			lines.push(line);
-			used += line.length;
+		if (report.events && report.events.length > 0) {
+			lines.push("", "Recent entries:");
+			let used = 0;
+			for (const ev of report.events) {
+				const line = `- [${ev.kind}] ${ev.summary}`;
+				if (used + line.length > MAX_ERROR_TAIL_CHARS) break;
+				lines.push(line);
+				used += line.length;
+			}
 		}
+		full = lines.join("\n");
 	}
 
-	return lines.join("\n");
+	if (full.length <= REPORT_MAX_CHARS) return full;
+	const suffix = "\n\n[truncated]";
+	return `${full.slice(0, REPORT_MAX_CHARS - suffix.length)}${suffix}`;
 }
 
 /** Chord SQLite table of tracked side-agent sessions. */
@@ -300,6 +312,10 @@ const pendingHints = new Map<string, { readonly hint: string; readonly at: numbe
 
 /** Sessions already evaluated by `autoProvision` and determined not to be side agents. */
 const skippedAutoProvision = new Set<SessionId>();
+
+/** Worktree paths and sessions currently running `.pi/side-agent-start.sh` / kickoff outside `withRepoLock`. */
+const provisioningSlots = new Set<string>();
+const provisioningSessions = new Set<SessionId>();
 
 /** Consume a recent draft hint for `(person, workspace)` if within TTL. */
 function takePendingHint(person: string, workspace: WorkspaceId): string | undefined {
@@ -418,9 +434,9 @@ async function readOneRecord(session: SessionId, root: Ctx<PiRoamPrincipal>): Pr
 	return store.getOne({ session }, root);
 }
 
-/** Compute the set of worktree paths that must not be recycled because active nested children reference them. */
+/** Compute the set of worktree paths that must not be recycled (active nested parents + slots mid-provisioning). */
 function protectedParentPaths(records: readonly SideAgentRecord[]): Set<string> {
-	const protectedSet = new Set<string>();
+	const protectedSet = new Set<string>(provisioningSlots);
 	for (const rec of records) {
 		if (!rec.archived && rec.depth >= 2) {
 			protectedSet.add(rec.parentRepo);
@@ -663,16 +679,18 @@ export default defineFacet((host, self) => {
 						const chosenModel = model ?? parentAgent.model ?? undefined;
 
 						// Hold the repo lock only while allocating the slot, creating the workspace, writing the lock, and storing the record
-						// so parallel `start` calls run `.pi/side-agent-start.sh` concurrently.
+						// so parallel `start` calls run `.pi/side-agent-start.sh` concurrently. Reserve the slot in `provisioningSlots`
+						// until bootstrap & kickoff finish so no archive/reallocation can recycle it mid-bootstrap.
 						const { childSession, record, allocWarnings } = await withRepoLock(
 							`${machine}:${repo.mainRepoRoot}`,
 							async () => {
 								const allRecords = await readAllRecords(root);
-								const existingIds = new Set(
-									allRecords
+								const existingIds = new Set<string>([
+									...RESERVED_AGENT_IDS,
+									...allRecords
 										.filter((r) => r.repoRoot === repo.mainRepoRoot)
 										.map((r) => r.agentId.toLowerCase()),
-								);
+								]);
 								const protectedPaths = protectedParentPaths(allRecords);
 
 								const allocated = await allocateWorktree(
@@ -760,6 +778,9 @@ export default defineFacet((host, self) => {
 								const store = await root.get(SideAgentStore, {});
 								await store.putAgent({ record: createdRecord }, root);
 
+								provisioningSlots.add(createdRecord.worktreePath);
+								provisioningSessions.add(createdSession);
+
 								return {
 									childSession: createdSession,
 									record: createdRecord,
@@ -768,56 +789,66 @@ export default defineFacet((host, self) => {
 							},
 						);
 
-						// Ensure the child's agent-to-agent inbox is open for compatibility with peer A2A workflows.
 						try {
-							await setSessionInbox(childSession, "open", root);
-						} catch (error) {
-							reportError("side-agents: failed to open child a2a inbox", error, root);
-						}
+							// Ensure the child's agent-to-agent inbox is open for compatibility with peer A2A workflows.
+							try {
+								await setSessionInbox(childSession, "open", root);
+							} catch (error) {
+								reportError("side-agents: failed to open child a2a inbox", error, root);
+							}
 
-						// Run `.pi/side-agent-start.sh` before kicking off the child LLM.
-						const startScript = await runStartScript(
-							machineHost.env,
-							{
-								mainRepoRoot: record.repoRoot,
-								parentRepo: record.parentRepo,
-								parentBranch: record.parentBranch,
-								worktreePath: record.worktreePath,
-								agentId: record.agentId,
-								depth,
-							},
-							root,
-						);
-						const warnings = [...allocWarnings];
-						if (!startScript.ok) {
-							warnings.push(startScript.error ?? ".pi/side-agent-start.sh failed");
-						}
-
-						// Deliver kickoff prompt to child session as an agent message from the parent session.
-						const control = await root.get(SessionControl, { session: childSession });
-						try {
-							await control.send(
+							// Run `.pi/side-agent-start.sh` before kicking off the child LLM.
+							const startScript = await runStartScript(
+								machineHost.env,
 								{
-									text: description,
-									requestId: `side-agent-kickoff:${childSession}:${uuidv7()}`,
-									author: { kind: "agent", session: parentSession, name: parentWs.name },
-									whenBusy: "followUp",
+									mainRepoRoot: record.repoRoot,
+									parentRepo: record.parentRepo,
+									parentBranch: record.parentBranch,
+									worktreePath: record.worktreePath,
+									agentId: record.agentId,
+									depth,
 								},
 								root,
 							);
-						} finally {
-							control.release();
-						}
+							const warnings = [...allocWarnings];
+							if (!startScript.ok) {
+								warnings.push(startScript.error ?? ".pi/side-agent-start.sh failed");
+							}
 
-						return {
-							session: childSession,
-							agentId: record.agentId,
-							depth,
-							worktreePath: record.worktreePath,
-							branch: record.branch,
-							parentBranch: record.parentBranch,
-							warnings,
-						};
+							// Recheck liveness before kickoff in case the child was archived/removed while bootstrap ran.
+							const stillLive = await readLiveWorkspace(childSession, root);
+							if (stillLive !== null) {
+								const control = await root.get(SessionControl, { session: childSession });
+								try {
+									await control.send(
+										{
+											text: description,
+											requestId: `side-agent-kickoff:${childSession}:${uuidv7()}`,
+											author: { kind: "agent", session: parentSession, name: parentWs.name },
+											whenBusy: "followUp",
+										},
+										root,
+									);
+								} finally {
+									control.release();
+								}
+							} else {
+								warnings.push("Child session was archived or removed before kickoff could be delivered.");
+							}
+
+							return {
+								session: childSession,
+								agentId: record.agentId,
+								depth,
+								worktreePath: record.worktreePath,
+								branch: record.branch,
+								parentBranch: record.parentBranch,
+								warnings,
+							};
+						} finally {
+							provisioningSlots.delete(record.worktreePath);
+							provisioningSessions.delete(childSession);
+						}
 					}, ctx);
 				},
 
@@ -898,10 +929,9 @@ export default defineFacet((host, self) => {
 									}
 								},
 							);
-							const state: SideAgentRunState = tail.state === "busy" ? "busy" : summaryState;
 							return {
 								...base,
-								state,
+								state: tail.state,
 								archived: false,
 								...(tail.turns !== undefined ? { turns: tail.turns } : {}),
 								events: tail.events as StatusEvent[],
@@ -989,6 +1019,8 @@ export default defineFacet((host, self) => {
 							const live = await readLiveWorkspace(session, root);
 							if (live === null) {
 								archived.push(session);
+							} else if (provisioningSessions.has(session)) {
+								refused.push({ session, reason: "still provisioning: wait for startup to finish first" });
 							} else if (live.summary?.run === "busy" || (live.summary?.busy ?? 0) > 0) {
 								refused.push({ session, reason: "still busy: stop it or wait for it first" });
 							} else if (live.parent === null) {
@@ -1181,9 +1213,12 @@ export default defineFacet((host, self) => {
 							if (again !== null) return again;
 
 							const allRecords = await readAllRecords(root);
-							const existingIds = new Set(
-								allRecords.filter((r) => r.repoRoot === repo.mainRepoRoot).map((r) => r.agentId.toLowerCase()),
-							);
+							const existingIds = new Set<string>([
+								...RESERVED_AGENT_IDS,
+								...allRecords
+									.filter((r) => r.repoRoot === repo.mainRepoRoot)
+									.map((r) => r.agentId.toLowerCase()),
+							]);
 							const protectedPaths = protectedParentPaths(allRecords);
 
 							const allocated = await allocateWorktree(
@@ -1283,15 +1318,15 @@ export default defineFacet((host, self) => {
 					});
 				},
 
-				reportRunEnd: async (report, ctx): Promise<{ delivered: boolean }> => {
+				reportRunEnd: async (report, ctx): Promise<{ delivered: boolean; permanent?: boolean }> => {
 					return runtime.value.host.root(async (root) => {
 						const record = await readOneRecord(session, root);
 						if (record === null || record.parentSession === null) {
-							return { delivered: false };
+							return { delivered: false, permanent: true };
 						}
 						const parentWs = await readLiveWorkspace(record.parentSession, root);
 						if (parentWs === null) {
-							return { delivered: false };
+							return { delivered: false, permanent: true };
 						}
 
 						const text = formatRunEndReport(record, report);

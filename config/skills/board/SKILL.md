@@ -72,22 +72,28 @@ there is no room for a chair plus seats: be the chair yourself.
   description })`; description = seat rules below + charter path + phase 1. Keep
   the returned `session` ids and current phase/round state in `BOARD/seats.json`.
 - Each round: write instructions to `BOARD/prompts/<NN>-<seat>.md`, then call
-  `pasky__side_agents__tools__send({ target: session, message })` with a
-  one-liner pointing at it.
+  `pasky__side_agents__tools__send({ target: session, message, steer: false })`
+  with a one-liner pointing at it (`steer: false` queues cleanly without
+  interrupting any late wrap-up).
 - **Barrier (event-driven — never poll):** after starting the seats or sending a
   round's prompts, **end your turn**. Each seat's final answer, failure, or stop
-  is delivered back to you automatically. Whenever a seat report arrives:
-  - Check `test -s <expected-file>` for each pending seat (`BOARD/items/<seat>.md`
-    for phase 1, `BOARD/rounds/<NN>-<seat>.md` for discussion rounds).
-  - If a seat answered without writing a non-empty file, nudge it once via
-    `pasky__side_agents__tools__send({ target, message })` and end your turn.
-  - If a seat failed, stopped, or archived (`dead`), continue with ≥2 seats and
-    say so in the memo.
+  is delivered back to you automatically. Track per-seat completion for the
+  current phase/round in `BOARD/seats.json` — a seat is done **only when both**
+  its own completion report for this phase/round has arrived **and**
+  `test -s <expected-file>` passes (`BOARD/items/<seat>.md` for phase 1,
+  `BOARD/rounds/<NN>-<seat>.md` for discussion rounds):
+  - Never treat another seat's file as done before that seat's own completion
+    report arrives (it may still be revising a draft).
+  - If a seat reported completion without writing a non-empty file, nudge it
+    once via `pasky__side_agents__tools__send({ target, message })` and end your
+    turn.
+  - If a seat failed, stopped, or archived (`dead`), mark it dead, continue with
+    ≥2 seats, and say so in the memo.
   - If a seat has been silent unusually long, inspect it once with
     `pasky__side_agents__tools__status({ target })` (never loop).
-  - Do not start the next round until every live seat's output file for the
-    current phase/round exists and is non-empty; otherwise end your turn and wait
-    for the remaining seat reports.
+  - Advance to the next round (or §5) only once every live seat is marked done
+    for the current phase/round; otherwise end your turn and wait for the
+    remaining seat reports.
 - Read seats' Position blocks by default; open full posts only where a crux
   needs it.
 - End: once `BOARD/memo.md` is written, `pasky__side_agents__tools__archive({ sessions })`
