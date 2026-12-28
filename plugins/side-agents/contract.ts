@@ -1,6 +1,6 @@
 // Contract for pasky.side-agents:
 // - `SideAgentToolsKind` (`pasky.side-agents.tools`): overrideable AgentTools configuration Thing with per-tool switches
-//   (`start`, `list`, `wait_any`, `manage`) and server-brokered methods for spawning & coordinating worktree sessions.
+//   (`start`, `list`, `wait_any`, `archive`, `manage`) and server-brokered methods for spawning & coordinating worktree sessions.
 // - `SideAgentDirectory`: live directory remote on Server for web UI (sidebar nesting, start-screen per-project toggle,
 //   Cmd+K management & orphan-lock cleanup).
 // - `SideAgentWorker`: per-session worker remote on Server for reading immutable `<side_agent>` metadata, running
@@ -39,7 +39,7 @@ export { messages } from "./messages.ts";
 export const MAX_AGENT_DEPTH = 3;
 
 /** The side-agent tools' switches (each matches its tool name under `pasky__side_agents__tools`). */
-export const SIDE_AGENT_SWITCHES = ["start", "list", "wait_any"] as const;
+export const SIDE_AGENT_SWITCHES = ["start", "list", "wait_any", "archive"] as const;
 
 const { Tool, Disabled } = switchSchemas(SIDE_AGENT_SWITCHES);
 
@@ -130,6 +130,15 @@ export const WaitAnyResult = obj({
 /** Result of `side_agent_wait_any` (see `WaitAnyResult`). */
 export type WaitAnyResult = Static<typeof WaitAnyResult>;
 
+/** Result of `side_agent_archive`: each requested session is in exactly one of the lists. */
+export const ArchiveResult = obj({
+	archived: arr(SessionId),
+	refused: arr(obj({ session: SessionId, reason: str() })),
+});
+
+/** Result of `side_agent_archive` (see `ArchiveResult`). */
+export type ArchiveResult = Static<typeof ArchiveResult>;
+
 /** One worktree slot found during lock inspection. */
 export const WorktreeSlotInfo = obj({
 	worktreePath: str(),
@@ -207,13 +216,15 @@ export const SideAgentToolsKind = sideAgentsPlugin.thing("tools", {
 			}),
 			WaitAnyResult,
 		),
+		/** Archive finished side agents the calling session itself spawned (busy ones and others' are refused). */
+		archive: method(obj({ sessions: arr(SessionId) }), ArchiveResult),
 	},
 	ticks: {
 		read: { label: messages.message("tickRead"), gives: ["disabled"], atLeast: viewer },
 		use: {
 			label: messages.message("tickUse"),
 			for: "agents",
-			gives: ["read", "start", "list", "waitAny"],
+			gives: ["read", "start", "list", "waitAny", "archive"],
 			atLeast: viewer,
 		},
 		edit: {

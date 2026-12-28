@@ -28,6 +28,7 @@ export default defineFacet((_host, self) => {
 			start: { label: messages.message("toolStart"), line: messages.message("toolStartLine") },
 			list: { label: messages.message("toolList"), line: messages.message("toolListLine") },
 			wait_any: { label: messages.message("toolWaitAny"), line: messages.message("toolWaitAnyLine") },
+			archive: { label: messages.message("toolArchive"), line: messages.message("toolArchiveLine") },
 		},
 	});
 

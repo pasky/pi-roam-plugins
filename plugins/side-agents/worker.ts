@@ -1,5 +1,5 @@
 // Worker facet for pasky.side-agents:
-// - Registers ONE `thingHarness` for `SideAgentToolsKind` (`pasky__side_agents__tools`: `start`, `list`, `wait_any`)
+// - Registers ONE `thingHarness` for `SideAgentToolsKind` (`pasky__side_agents__tools`: `start`, `list`, `wait_any`, `archive`)
 //   alongside `switchesTools` (`make`, `config`, `switch`), reusing `pi.agent-to-agent` for `send`, `answer`, and `stop`.
 // - Resolves optional `mode` parameter on `start` directly from the nearest held `pasky.modes.modes` configuration thing
 //   (soft integration: no hard plugin dependency required).
@@ -61,6 +61,7 @@ import {
 	thingHarness,
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import {
+	ArchiveResult,
 	ListResult,
 	SIDE_AGENT_SWITCHES,
 	type SideAgentRecord,
@@ -74,11 +75,12 @@ import {
 import { sideAgentsPlugin } from "./plugin.ts";
 
 const SIDE_AGENTS_DESCRIPTION =
-	"Side agents: spawn isolated git-worktree child sessions in the same project, inspect parent/child tree, and wait on children.";
+	"Side agents: spawn isolated git-worktree child sessions in the same project, inspect parent/child tree, wait on children, and archive finished ones.";
 
 const SIDE_AGENTS_INSTRUCTIONS =
 	"Use `start` to launch a child session in its own git worktree and branch (`side-agent/<branchHint>`), `list` to inspect " +
-	"your parent/children tree (with session IDs), and `wait_any` to wait for children to become idle/failed/stopped. " +
+	"your parent/children tree (with session IDs), and `wait_any` to wait for children to become idle/failed/stopped, " +
+	"and `archive` to put away children you spawned once you are done with them. " +
 	"For messaging, reading answers, and stopping children, use `pi__agent_to_agent__messages` (`send`, `answer`, `stop`).";
 
 const MODES_KIND_NAME = "pasky.modes.modes";
@@ -249,10 +251,24 @@ function sideAgentTools(held: Held): readonly CodeModeTool[] {
 					),
 				),
 		}),
+		defineTool({
+			name: agentTool(SideAgentToolsKind.name, "archive"),
+			description:
+				"Archives side-agent sessions this session spawned, once you are done with them: they leave the lists and their " +
+				"worktree slots return to the reuse pool (branches stay; slots with uncommitted changes or a `git worktree lock` are not reused). " +
+				"A person can restore them. Busy sessions and ones you did not spawn are refused. Returns `{ archived, refused: [{ session, reason }] }`.",
+			parameters: obj({
+				sessions: described(arr(SessionId), "Session IDs of your own children (from `start` or `list`)."),
+			}),
+			structuredOutputSchema: ArchiveResult,
+			scope: "main",
+			execute: async ({ sessions }, _api, context) =>
+				answered(await chord(async (ctx) => (await using(held, ctx)).archive({ sessions }, ctx), context)),
+		}),
 	];
 }
 
-/** Extract the switch name (`start`, `list`, `wait_any`) from a fully qualified tool name. */
+/** Extract the switch name (`start`, `list`, `wait_any`, `archive`) from a fully qualified tool name. */
 function switchOf(toolName: string): string {
 	const idx = toolName.lastIndexOf("__");
 	return idx < 0 ? toolName : toolName.slice(idx + 2);
@@ -447,7 +463,7 @@ export default defineFacet((host) => {
 		]);
 
 		// Single `thingHarness` registration for `SideAgentToolsKind` combining:
-		// 1) switched agent tools (`start`, `list`, `wait_any`),
+		// 1) switched agent tools (`start`, `list`, `wait_any`, `archive`),
 		// 2) `managedPart` for `make`/`config`/`switch`,
 		// 3) `ready` hook for manual start-screen auto-provisioning.
 		const tools = sideAgentTools(held);

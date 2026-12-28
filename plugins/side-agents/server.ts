@@ -2,7 +2,7 @@
 // - Chord SQLite tables for tracked side-agent sessions (`AgentsTable`) and per-(person, workspace) start-screen
 //   toggles (`TogglesTable`).
 // - `SideAgentToolsKind` (`pasky.side-agents.tools`): AgentTools configuration Thing with switches and server-brokered
-//   `start`, `list`, and `waitAny` methods (creating child sessions in the same Project and opening their `a2a` inbox).
+//   `start`, `list`, `waitAny`, and `archive` methods (creating child sessions in the same Project and opening their `a2a` inbox).
 // - `SideAgentDirectory`: page-facing live directory for sidebar nesting, start-screen toggle persistence, draft branch
 //   hints, and orphan worktree lock inspection/reclaim.
 // - `SideAgentWorker`: worker-only endpoint for reading immutable `<side_agent>` metadata, auto-provisioning worktrees
@@ -27,7 +27,6 @@ import {
 	invalid,
 	isChordError,
 	json,
-	type KindName,
 	method,
 	nul,
 	obj,
@@ -74,6 +73,7 @@ import {
 import { nearestDefaults, SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
 import { AgentKind, SessionControl, type SessionSummary, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
+	type ArchiveResult,
 	type AutoProvisionResult,
 	type ListResult,
 	MAX_AGENT_DEPTH,
@@ -252,6 +252,16 @@ async function readSessionAgent(
 		}
 	} finally {
 		access.release();
+	}
+}
+
+/** Archive a session through its parent place's Move, as the server. */
+async function archiveSession(session: SessionId, parent: WorkspaceId, root: Ctx<PiRoamPrincipal>): Promise<void> {
+	const above = await root.get(Workspace, { workspace: parent });
+	try {
+		await withTicks(above, "move")!.archiveWorkspace({ workspace: session, archived: true }, root);
+	} finally {
+		above.release();
 	}
 }
 
@@ -454,7 +464,7 @@ export default defineFacet((host, self) => {
 		await store.removeAgent({ session }, ctx);
 	});
 
-	// 3) AgentTools thing (`pasky.side-agents.tools`) with brokered `start`, `list`, and `waitAny`.
+	// 3) AgentTools thing (`pasky.side-agents.tools`) with brokered `start`, `list`, `waitAny`, and `archive`.
 	thingServer(host, SideAgentToolsKind, {
 		values: [Switches],
 		implement: ({ thing, caller, self: own }) => {
@@ -705,6 +715,40 @@ export default defineFacet((host, self) => {
 							children,
 							all: enriched,
 						};
+					}, ctx);
+				},
+
+				archive: async ({ sessions }, ctx): Promise<ArchiveResult> => {
+					const callerSession = ensureAgentCaller();
+					ensureSwitchOn("archive");
+					return runtime.value.host.root(async (root) => {
+						const archived: SessionId[] = [];
+						const refused: { session: SessionId; reason: string }[] = [];
+						for (const session of new Set(sessions)) {
+							// The server archives on the caller's behalf, so spawning the session is what authorizes it.
+							const record = await readOneRecord(session, root);
+							if (record === null || record.parentSession !== callerSession) {
+								refused.push({ session, reason: "not a side agent this session spawned" });
+								continue;
+							}
+							const live = await readLiveWorkspace(session, root);
+							if (live === null) {
+								archived.push(session);
+							} else if (live.summary?.run === "busy") {
+								refused.push({ session, reason: "still busy: stop it or wait for it first" });
+							} else if (live.parent === null) {
+								refused.push({ session, reason: "has no parent place to archive it in" });
+							} else {
+								try {
+									// The lifecycle watcher then marks the record and releases `.pi/active.lock`.
+									await archiveSession(session, live.parent, root);
+									archived.push(session);
+								} catch (error) {
+									refused.push({ session, reason: error instanceof Error ? error.message : String(error) });
+								}
+							}
+						}
+						return { archived, refused };
 					}, ctx);
 				},
 
@@ -1251,24 +1295,34 @@ export default defineFacet((host, self) => {
 					};
 					watchers.set(rec.session, entry);
 					try {
-						const kindRef = await ctx.get(WorkspaceKindOf, { workspace: rec.session });
-						const watch = await kindRef.kind.watch(ctx);
+						// An archived session gives nobody access, so the answer changes on every archive and restore. It is only
+						// the trigger: `archivedOf` decides (`WorkspaceKindOf` would not do, it keeps an archived session's kind).
+						const access = await ctx.get(SessionAccess, {
+							session: rec.session,
+							callerKey: callerKey({ kind: "server" }),
+						});
+						const watch = await access.answer.watch(ctx);
 						entry.stop = async () => {
 							await watch.stop();
-							kindRef.release();
+							access.release();
 						};
-						const react = (kind: KindName | null) => {
-							const cur = entry.record;
-							if (!cur.archived && kind === null) {
-								void handleArchive(cur);
-							} else if (cur.archived && kind === SessionWorkspace.name) {
-								void handleRestore(cur);
+						const react = async () => {
+							try {
+								const things = await ctx.get(Things, {});
+								const [state] = await things.archivedOf({ workspaces: [rec.session] }, ctx);
+								// A removed session is left out of the answer: its slot is free too.
+								const gone = state?.archived !== false;
+								const cur = entry.record;
+								if (gone && !cur.archived) await handleArchive(cur);
+								else if (!gone && cur.archived) await handleRestore(cur);
+							} catch (error) {
+								if (!ctx.abortSignal?.aborted) {
+									reportError(`side-agents: failed to follow session ${rec.session}`, error, ctx);
+								}
 							}
 						};
-						watch.start(async (call) => {
-							if (call.kind === "value") react(call.value);
-						});
-						react(watch.value);
+						watch.start(react);
+						void react();
 					} catch (error) {
 						watchers.delete(rec.session);
 						if (!ctx.abortSignal?.aborted) {

@@ -17,6 +17,8 @@ export const messages = sideAgentsPlugin.messages({
 		toolListLine: "Inspect this session's parent, children, branches, and worktrees.",
 		toolWaitAny: "Wait on side agents",
 		toolWaitAnyLine: "Wait until any of a set of side-agent sessions becomes idle, fails, or stops.",
+		toolArchive: "Archive side agents",
+		toolArchiveLine: "Archive finished side agents this session spawned, returning their worktrees to the pool.",
 		toggleCommand: "Toggle side agent (worktree)",
 		togglePill: "Side agent",
 		toggleTooltipOn: "Start in an isolated git worktree (Cmd+S / Ctrl+S to toggle)",

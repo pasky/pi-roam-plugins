@@ -14,6 +14,7 @@ Port of [`pi-side-agents`](https://github.com/pasky/pi-side-agents) to Pi Roam: 
   - `start({ description, branchHint, model?, mode? })` — spawns a child session (up to depth 3) in the same project, resolves `mode` against `pasky.modes.modes`, opens its `a2a` inbox, runs `.pi/side-agent-start.sh`, and sends `description`.
   - `list({})` — returns `{ self, parent, children, all }` with live run states (`idle`, `busy`, `failed`, `stopped`, `archived`) and session IDs for `pi__agent_to_agent__messages`.
   - `wait_any({ sessions, states?, timeoutMs? })` — reactive wait across a set of side-agent sessions (no polling).
+  - `archive({ sessions })` — archives finished side agents the calling session itself spawned (not busy ones, nor other sessions'), releasing their slots; returns `{ archived, refused }`.
 - **Prompt-cache-safe `<side_agent>` context:** injected only into side-agent sessions with immutable birth facts (branch, worktree, finish workflow, and parent session ID for `a2a` reporting).
 - **Visual sidebar nesting:** child sessions spawned by an agent nest visually under their parent session in the sidebar using CSS flex `order` and Pi Roam's native `--rail-depth` indentation (no DOM reparenting, full compatibility with Pinned/Archive/Things/`pasky.subscriptions`).
 - **Management & orphan lock cleanup (`Cmd+K → Side agents…`):** inspect active/archived side agents, jump to sessions, scan worktree slots, and reclaim stale `.pi/active.lock` files.

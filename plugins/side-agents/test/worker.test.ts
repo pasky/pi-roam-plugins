@@ -4,6 +4,10 @@
 // - Verifies `pasky__side_agents__tools__list` runs cleanly in Code Mode and non-side-agent sessions emit no `<side_agent>` prompt section.
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
@@ -12,8 +16,12 @@ import {
 	idOf,
 	PI_WORKSPACE,
 	ThingsList,
+	until,
+	Workspace,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
+import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import { OneThing } from "@earendil-works/pi-roam/v1/server";
 import {
 	owner,
 	TEST_MODEL_PROVIDER,
@@ -108,4 +116,63 @@ it("loads cleanly without registry conflicts, persists per-workspace toggle, and
 	assert.equal(codemodeResult.isError, false);
 	assert.match(codemodeResult.text, /"self":\s*null/);
 	assert.match(codemodeResult.text, /"children":\s*\[\]/);
+});
+
+it("archives only side agents the caller spawned, frees the slot's lock, and takes it again on restore", async () => {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "side-agents-archive-")));
+	const repo = join(root, "demo");
+	mkdirSync(repo);
+	const git = (...args: string[]) =>
+		execFileSync("git", ["-C", repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", ...args]);
+	git("init", "-q", "-b", "main");
+	git("commit", "-q", "--allow-empty", "-m", "initial");
+
+	let spawner: TestHarness | undefined;
+	try {
+		const machine = await t.host.root(async (ctx) => {
+			const one = await ctx.get(OneThing, { kind: ThisDevice.name });
+			return until(one.thing, (thing) => thing !== "", ctx);
+		}, context);
+		spawner = await testHarness(t, { plugins: [ROOT], location: { machine, folder: repo } as never }, context);
+
+		const tool = (name: "start" | "archive" | "wait_any") => `tools.${agentTool(SideAgentToolsKind.name, name)}`;
+		const script = `
+			const child = await ${tool("start")}({ description: "hello", branchHint: "kid" });
+			const waited = await ${tool("wait_any")}({ sessions: [child.session], timeoutMs: 20000 });
+			const done = await ${tool("archive")}({ sessions: [child.session, ${JSON.stringify(h.session)}] });
+			const after = await ${tool("wait_any")}({ sessions: [child.session], states: ["archived"], timeoutMs: 20000 });
+			return { child, waited, done, after };`;
+		spawner.respond([
+			fauxAssistantMessage([fauxToolCall("codemode", { code: script })], { stopReason: "toolUse" }),
+			fauxAssistantMessage([fauxText("Done.")]),
+		]);
+		await spawner.ask("Spawn, then archive", context);
+
+		const result = spawner.results().find((r) => r.tool === "codemode");
+		assert.ok(result !== undefined && !result.isError, result?.text);
+		const out = JSON.parse(result.text.slice(result.text.indexOf("{")));
+		assert.deepEqual(out.done.archived, [out.child.session]);
+		assert.deepEqual(out.done.refused, [{ session: h.session, reason: "not a side agent this session spawned" }]);
+		assert.equal(out.after.matched[0]?.state, "archived");
+
+		// The lifecycle watcher releases the slot's lock soon after, and takes it again on Restore.
+		const lock = join(out.child.worktreePath, ".pi/active.lock");
+		const lockBecomes = async (present: boolean) => {
+			for (let i = 0; i < 100 && existsSync(lock) !== present; i++) await new Promise((r) => setTimeout(r, 50));
+			assert.equal(existsSync(lock), present);
+		};
+		await lockBecomes(false);
+		await t.host.root(async (ctx) => {
+			const place = await ctx.get(Workspace, { workspace: PI_WORKSPACE });
+			try {
+				await withTicks(place, "move")!.archiveWorkspace({ workspace: out.child.session, archived: false }, ctx);
+			} finally {
+				place.release();
+			}
+		}, context);
+		await lockBecomes(true);
+	} finally {
+		await spawner?.close(context);
+		rmSync(root, { recursive: true, force: true });
+	}
 });
