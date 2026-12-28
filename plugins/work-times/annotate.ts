@@ -6,10 +6,12 @@ import { callOf, clockOf, elapsedText, type RowName, type TimeBook, tookText } f
 
 const TOOK = "--pasky-took";
 
-/** Room the time with seconds needs left of the text, beyond the 16px a line's hover fill reaches. */
-const LONG_ROOM_PX = 72;
-/** The same for hours and minutes alone. */
-const SHORT_ROOM_PX = 32;
+/** The least room left of the text for each form, the widest first (`work-times.css` sets their sizes). */
+const FORMS = [
+	{ form: "long", room: 94 },
+	{ form: "short", room: 68 },
+	{ form: "tight", room: 32 },
+] as const;
 
 export type Annotator = {
 	/** Writes the rows again at the next frame: the book or what runs changed. */
@@ -44,7 +46,7 @@ export function annotate(
 		if (!content || !scroller) return;
 		const outside = content.getBoundingClientRect().left - scroller.getBoundingClientRect().left;
 		const room = outside + (Number.parseFloat(getComputedStyle(content).paddingInlineStart) || 0);
-		content.dataset.paskyTimes = room >= LONG_ROOM_PX ? "long" : room >= SHORT_ROOM_PX ? "short" : "none";
+		content.dataset.paskyTimes = FORMS.find((each) => room >= each.room)?.form ?? "none";
 	});
 	const rowsChange = new MutationObserver(() => refresh());
 

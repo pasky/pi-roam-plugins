@@ -5,7 +5,7 @@ Shows how long things took and when they happened, right in the transcript (`pas
 ![Two tool calls with their durations, one still counting, and dim timestamps in the left margin](../../docs/times.png)
 
 - **Tool call durations:** at the end of each call's line, counting up while it runs. Pi Roam times whole runs itself, so this adds to the rows of single calls: detail level 4 (Every step), and at lower levels the calls that get a row of their own.
-- **Timestamps in the margin:** when each message, thought, tool call and answer happened, very dimly left of the text. The date stands above the first one of another day. In a pane without a margin they shrink to hours and minutes; on a phone they are gone. They can't be selected or copied.
+- **Timestamps in the margin:** when each message, thought, tool call and answer happened, very dimly left of the text. The date stands above the first one of another day. Where the margin is slim they show hours and minutes, in small print where there is none; on a phone they are gone. They can't be selected or copied.
 
 Both have a switch in **Settings → Transcript**.
 
