@@ -1,7 +1,8 @@
 // The page hold: holds what a session's screen needs before it can draw text (where the session sits, its main
 // conversation, that conversation's feed) for the sessions visited last. Pi Roam itself lets go of these 30 s after
-// leaving. The transcript keeps its loaded entries for as long as the feed is held, so it draws them on return and
-// catches up after. Nothing here follows the feed, so a session in the background sends no text.
+// leaving. The transcript keeps its loaded entries for as long as the feed is held, so it draws them on return. A held feed
+// stays live (its `view` is no followed member, so reading nothing here doesn't stop it): a session working in the
+// background goes on sending its text to the page.
 
 import { type SessionId, sessionOf } from "@earendil-works/pi-roam/v1";
 import { AgentConversation, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
@@ -15,7 +16,11 @@ const NO_READ = [] as const;
 
 export function KeepWarmHold() {
 	const route = useRoute();
-	const workspace = route.kind === "target" || route.kind === "at" ? route.target.workspace : undefined;
+	// Only a session's own screen shows its transcript: not its Settings, nor a thing or a person in it.
+	const workspace =
+		route.kind === "target" && route.target.kind === "workspace" && route.face.kind !== "settings"
+			? route.target.workspace
+			: undefined;
 	const located = useLocate(useMemo(() => workspace && { kind: "workspace", workspace }, [workspace]));
 	const here = located.kind === "ready" ? located.path.at(-1) : undefined;
 	// The address may move before its answer does.

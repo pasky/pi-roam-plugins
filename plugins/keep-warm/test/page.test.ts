@@ -94,9 +94,9 @@ it("draws a session's text on return before the server answers, long after Pi Ro
 		await go(second);
 		await browser.wait(shows("Words of the second"));
 		await new Promise((done) => setTimeout(done, REAL ? 32_000 : 1500));
+		await browser.evaluate(`window.cut = ${!BASELINE}`);
 		await say(first, "Said meanwhile");
 		await browser.evaluate(`{
-			window.cut = ${!BASELINE};
 			const start = performance.now();
 			document.querySelector('a[data-coding-row="${first}"], [data-coding-row="${first}"] a').click();
 			const look = () => {
@@ -107,13 +107,25 @@ it("draws a session's text on return before the server answers, long after Pi Ro
 		}`);
 		await browser.wait("window.took !== undefined");
 		console.log(`# back after ${Math.round(await browser.evaluate<number>("window.took"))} ms`);
+		if (!BASELINE) assert.equal(await browser.evaluate(shows("Said meanwhile")), false, "the link was not cut");
 		await browser.evaluate("window.mend()");
 		await browser.wait(shows("Said meanwhile"));
 
 		if (BASELINE) return;
-		// An archived session is let go of, quietly.
+		// An archived session is let go of: restored, it loads as one never visited.
+		const row = `document.querySelector('[data-coding-item="${second}"]')`;
 		await store.setArchived({ parent: store.pi, workspace: second, archived: true }, context);
-		await browser.wait(`document.querySelector('[data-coding-item="${second}"]') === null`);
+		await browser.wait(`${row} === null`);
+		await new Promise((done) => setTimeout(done, 1000));
+		await store.setArchived({ parent: store.pi, workspace: second, archived: false }, context);
+		await browser.wait(`${row} !== null`);
+		await new Promise((done) => setTimeout(done, 1000));
+		await browser.evaluate("window.cut = true");
+		await go(second);
+		await new Promise((done) => setTimeout(done, 500));
+		assert.equal(await browser.evaluate(shows("Words of the second")), false, "it was kept");
+		await browser.evaluate("window.mend()");
+		await browser.wait(shows("Words of the second"));
 		assert.deepEqual(browser.errors, []);
 	} finally {
 		await page.close(context);
