@@ -157,6 +157,16 @@ it("opens on the right of the column, appends formatted quote+reaction on Enter,
 		`expected popup right of column (${popupRect.left} >= ${columnRect.right})`,
 	);
 
+	// The first quoted line stands level with the first selected one.
+	const lineMiddle = (element: Element) => {
+		const range = document.createRange();
+		range.selectNodeContents(element);
+		const line = range.getClientRects()[0]!;
+		return (line.top + line.bottom) / 2;
+	};
+	const preview = popup.querySelector("[data-pasky-quote-react-preview]")!;
+	await waitFor(() => assert.ok(Math.abs(lineMiddle(preview) - lineMiddle(m1)) <= 1));
+
 	// Native Ctrl+C must NOT be intercepted or steal focus.
 	const scroller = document.querySelector<HTMLElement>("[data-transcript-scroller]");
 	assert.ok(scroller !== null);
@@ -207,7 +217,10 @@ it("opens on the right of the column, appends formatted quote+reaction on Enter,
 		return el;
 	});
 	const preview2 = document.querySelector<HTMLElement>("[data-pasky-quote-react-preview]");
-	assert.ok(preview2?.textContent?.includes(" … "), "expected middle-ellipsed preview");
+	assert.ok(preview2 !== null);
+	assert.ok(preview2.textContent.includes(" … "), "expected middle-ellipsed preview");
+	assert.ok(preview2.scrollHeight <= preview2.clientHeight, "expected all of the quote to show");
+	const shown = preview2.textContent;
 
 	input2.focus();
 	setter.call(input2, "Yes, isolate per provider.");
@@ -222,7 +235,7 @@ it("opens on the right of the column, appends formatted quote+reaction on Enter,
 			),
 			`unexpected stacked draft: ${latest}`,
 		);
-		assert.ok(latest.includes(" … "), "expected ellipsed second quote");
+		assert.ok(latest.includes(`> ${shown}\n`), "expected the quote as the popup showed it");
 		assert.ok(latest.endsWith("\nYes, isolate per provider.\n"), `unexpected tail: ${latest}`);
 	});
 

@@ -78,11 +78,13 @@ test("computePopupPlacement sits in the right margin on wide panes and docks cle
 		viewportWidth: 1440,
 		viewportHeight: 960,
 		popupHeight: 104,
+		firstLineMiddle: 275,
+		quoteLineMiddle: 25,
 	});
 	assert.equal(wide.placement, "margin");
 	assert.ok(wide.left >= 1148, `expected popup right of column (1136+12), got ${wide.left}`);
 	assert.ok(wide.left + wide.width <= 1440 - 22, "expected popup clear of right scrollbar gutter");
-	assert.equal(wide.top, 256);
+	assert.equal(wide.top, 250);
 
 	const narrow = computePopupPlacement({
 		selection: { left: 40, right: 560, top: 240, bottom: 280, width: 520, height: 40 },
@@ -91,6 +93,8 @@ test("computePopupPlacement sits in the right margin on wide panes and docks cle
 		viewportWidth: 600,
 		viewportHeight: 900,
 		popupHeight: 104,
+		firstLineMiddle: 275,
+		quoteLineMiddle: 25,
 	});
 	assert.equal(narrow.placement, "below");
 	assert.equal(narrow.top, 288);
@@ -103,6 +107,8 @@ test("computePopupPlacement sits in the right margin on wide panes and docks cle
 		viewportWidth: 600,
 		viewportHeight: 900,
 		popupHeight: 104,
+		firstLineMiddle: 275,
+		quoteLineMiddle: 25,
 	});
 	assert.equal(narrowNearBottom.placement, "above");
 	assert.equal(narrowNearBottom.top, 720 - 104 - 8);

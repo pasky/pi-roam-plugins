@@ -68,10 +68,6 @@
 	color: var(--semantic-color-text-secondary, currentColor);
 	font: var(--semantic-typography-ui-tertiary, 0.75rem / 1.35 inherit);
 	letter-spacing: var(--semantic-typography-ui-tertiary-letter-spacing, normal);
-	overflow: hidden;
-	display: -webkit-box;
-	-webkit-box-orient: vertical;
-	-webkit-line-clamp: 2;
 	overflow-wrap: anywhere;
 	user-select: none;
 }

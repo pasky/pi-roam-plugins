@@ -32,6 +32,8 @@ const HIGHLIGHT_NAME = "pasky-quote-react";
 
 /** Initial popup height estimate before the first real DOM measurement. */
 const INITIAL_POPUP_HEIGHT = 124;
+/** The same for the middle of its first quoted line: border, padding and half a line. */
+const INITIAL_QUOTE_LINE_MIDDLE = 25;
 
 /** Right-edge scrollbar hit zone inside the scroller (clicking it shouldn't dismiss an active reaction). */
 const SCROLLBAR_HIT_ZONE = 22;
@@ -101,6 +103,40 @@ function getRangeBox(range: Range): BoxRect | null {
 		if (item !== undefined && (item.width > 0 || item.height > 0)) return item;
 	}
 	return null;
+}
+
+/**
+ * The box of the first line of text in `range`. The range's own rects won't do: they include the whole boxes of the
+ * lists and paragraphs it covers.
+ */
+function firstLineBox(range: Range): BoxRect | null {
+	const root = range.commonAncestorContainer;
+	const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+	for (let node = root instanceof Text ? root : walker.nextNode(); node !== null; node = walker.nextNode()) {
+		if (!range.intersectsNode(node) || node.parentElement === null) continue;
+		const text = node.textContent ?? "";
+		const start = node === range.startContainer ? range.startOffset : 0;
+		const end = node === range.endContainer ? range.endOffset : text.length;
+		const selected = text.slice(start, end);
+		if (selected.trim() === "" || getComputedStyle(node.parentElement).userSelect === "none") continue;
+		const part = document.createRange();
+		part.setStart(node, start + selected.search(/\S/));
+		part.setEnd(node, end);
+		const box = [...part.getClientRects()].find((rect) => rect.width > 0);
+		if (box !== undefined) return box;
+	}
+	return null;
+}
+
+/** Middle of the first quoted line of `popup`, from its top. */
+function quoteLineMiddle(popup: HTMLElement | null): number {
+	const quote = popup?.querySelector("[data-pasky-quote-react-preview]");
+	if (popup === null || quote == null) return INITIAL_QUOTE_LINE_MIDDLE;
+	const range = document.createRange();
+	range.selectNodeContents(quote);
+	const line = range.getClientRects()[0];
+	if (line === undefined) return INITIAL_QUOTE_LINE_MIDDLE;
+	return (line.top + line.bottom) / 2 - popup.getBoundingClientRect().top;
 }
 
 /** Safely registers a CSS Custom Highlight for `range`, returning the created Highlight instance (if supported). */
@@ -178,6 +214,7 @@ function QuoteReactController() {
 		const columnEl = scroller.querySelector<HTMLElement>("[data-selectable]");
 		const columnRect = columnEl?.getBoundingClientRect() ?? null;
 		const popupHeight = popupRef.current?.offsetHeight || INITIAL_POPUP_HEIGHT;
+		const firstLine = firstLineBox(range) ?? selectionBox;
 		return computePopupPlacement({
 			selection: selectionBox,
 			scroller: scrollerRect,
@@ -185,6 +222,8 @@ function QuoteReactController() {
 			viewportWidth: window.innerWidth,
 			viewportHeight: window.innerHeight,
 			popupHeight,
+			firstLineMiddle: (firstLine.top + firstLine.bottom) / 2,
+			quoteLineMiddle: quoteLineMiddle(popupRef.current),
 		});
 	}, []);
 

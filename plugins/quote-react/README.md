@@ -2,7 +2,7 @@
 
 ![Quote react in action](screenshot.png)
 
-Highlight any passage in chat to open a seamless reaction popup on the right (in the transcript's right margin on wide panes, or aligned to the right just below/above the selection in narrow/split panes).
+Highlight any passage in chat to open a seamless reaction popup on the right (in the transcript's right margin on wide panes, its first quoted line level with the first selected one, or aligned to the right just below/above the selection in narrow/split panes).
 
 ## Usage
 
@@ -21,4 +21,4 @@ Let's make the default configurable per provider too.
 4. Keep reading and highlighting additional points — each reaction appends cleanly separated by a blank line so you can gather point-by-point design feedback into one reply.
    - **Shift+Enter** adds a newline inside the reaction box.
    - **Escape** dismisses the popup without touching the chat input.
-   - Long selections (> 280 chars) are automatically normalized to one line and middle-ellipsed (` … `) at clean word boundaries.
+   - Long selections (> 280 chars) are automatically normalized to one line and middle-ellipsed (` … `) at clean word boundaries. The popup shows the quote exactly as it will be inserted.
