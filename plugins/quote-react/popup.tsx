@@ -1,5 +1,5 @@
 // Selection-triggered inline reaction popup mounted via ComposerParts (`slot: "below"`).
-// Pairs with its enclosing conversation's transcript scroller and appends `> [quote]\n[reaction]`
+// Pairs with its enclosing conversation's transcript scroller and appends `> [quote]\n[reaction]\n`
 // directly to the composer draft via Elanor's `Composer.useActions()`.
 
 import { Composer, type ComposerChip } from "@earendil-works/elanor-react";
@@ -76,6 +76,19 @@ function findPairedPane(anchor: HTMLElement | null): HTMLElement | null {
 			"[data-subagents-pane], [data-pane-body], [data-coding-view], [data-transcript-session]",
 		) ?? null
 	);
+}
+
+/** Scrolls the pane's chat input to its end. The prompt itself never scrolls: Elanor's scroll area around it does. */
+function scrollPromptToBottom(pane: HTMLElement | null): void {
+	const field = pane?.querySelector<HTMLElement>("[data-composer-field]");
+	let element = field?.querySelector<HTMLElement>("[data-message]")?.parentElement;
+	while (element && field?.contains(element)) {
+		if (element.scrollHeight > element.clientHeight && getComputedStyle(element).overflowY !== "visible") {
+			element.scrollTop = element.scrollHeight;
+			return;
+		}
+		element = element.parentElement;
+	}
 }
 
 /** Reads the visible bounding box of `range`, returning `null` if degenerate. */
@@ -449,10 +462,7 @@ function QuoteReactController() {
 		close();
 		actions.focus({ at: "end" });
 		requestAnimationFrame(() => {
-			const prompt = pane?.querySelector<HTMLElement>("[data-composer-field] [data-message]");
-			if (prompt !== null && prompt !== undefined) {
-				prompt.scrollTop = prompt.scrollHeight;
-			}
+			scrollPromptToBottom(pane);
 		});
 	}, [actions, close]);
 

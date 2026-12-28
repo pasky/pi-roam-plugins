@@ -78,7 +78,7 @@ export function ellipsizeMiddle(raw: string, maxLength: number = DEFAULT_MAX_QUO
 	return `${head}${ELLIPSIS}${tail}`;
 }
 
-/** Formats one quoted reaction block: `> [ellipsized original text]\n[trimmed reaction]`. */
+/** Formats one quoted reaction block: `> [ellipsized original text]\n[trimmed reaction]\n`, ready for typing on the next line. */
 export function formatReactionBlock(
 	quote: string,
 	reaction: string,
@@ -86,7 +86,7 @@ export function formatReactionBlock(
 ): string {
 	const quoted = ellipsizeMiddle(quote, maxQuoteLength);
 	const body = reaction.trim();
-	return `> ${quoted}\n${body}`;
+	return `> ${quoted}\n${body}\n`;
 }
 
 /**

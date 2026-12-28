@@ -16,6 +16,8 @@ Highlight any passage in chat to open a seamless reaction popup on the right (in
 Let's make the default configurable per provider too.
 ```
 
+   The block ends with a newline, and the chat input scrolls to the bottom.
+
 4. Keep reading and highlighting additional points — each reaction appends cleanly separated by a blank line so you can gather point-by-point design feedback into one reply.
    - **Shift+Enter** adds a newline inside the reaction box.
    - **Escape** dismisses the popup without touching the chat input.

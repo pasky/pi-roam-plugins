@@ -192,7 +192,7 @@ it("opens on the right of the column, appends formatted quote+reaction on Enter,
 		assert.equal(document.activeElement, prompt);
 		assert.equal(
 			latest,
-			"> We should cache the provider quota response for five minutes in SQLite.\nLooks good, keep WAL enabled.",
+			"> We should cache the provider quota response for five minutes in SQLite.\nLooks good, keep WAL enabled.\n",
 		);
 	});
 
@@ -223,7 +223,31 @@ it("opens on the right of the column, appends formatted quote+reaction on Enter,
 			`unexpected stacked draft: ${latest}`,
 		);
 		assert.ok(latest.includes(" … "), "expected ellipsed second quote");
-		assert.ok(latest.endsWith("\nYes, isolate per provider."), `unexpected tail: ${latest}`);
+		assert.ok(latest.endsWith("\nYes, isolate per provider.\n"), `unexpected tail: ${latest}`);
+	});
+
+	// 3. A reaction taller than the input leaves it scrolled to the bottom, wherever it was before.
+	selectTextIn(m1);
+	const input3 = await waitFor(() => {
+		const el = document.querySelector<HTMLTextAreaElement>("[data-pasky-quote-react-input]");
+		assert.ok(el !== null);
+		return el;
+	});
+	input3.focus();
+	setter.call(input3, Array.from({ length: 60 }, (_, i) => `line ${i}`).join("\n"));
+	input3.dispatchEvent(new Event("input", { bubbles: true }));
+	input3.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+	await waitFor(() => {
+		assert.ok(latest.endsWith("line 59\n"));
+		let scrolling = prompt.parentElement;
+		while (scrolling !== null && scrolling.scrollHeight <= scrolling.clientHeight)
+			scrolling = scrolling.parentElement;
+		assert.ok(
+			scrolling !== null && scrolling.closest("[data-composer-field]") !== null,
+			"expected the chat input to overflow",
+		);
+		const left = scrolling.scrollHeight - scrolling.clientHeight - scrolling.scrollTop;
+		assert.ok(scrolling.scrollTop > 0 && left <= 1, `expected the bottom, ${left}px left`);
 	});
 });
 
@@ -295,7 +319,7 @@ it("dismisses on Escape without modifying the composer and isolates selections a
 	inputB.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
 
 	await waitFor(() => {
-		assert.equal(latestB, "> Message inside subagent pane B.\nOnly for subagent B.");
+		assert.equal(latestB, "> Message inside subagent pane B.\nOnly for subagent B.\n");
 	});
 	assert.equal(latestA, "");
 });

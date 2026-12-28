@@ -48,7 +48,7 @@ test("ellipsizeMiddle handles space-less strings and emoji surrogate pairs safel
 test("formatReactionBlock produces Markdown blockquote followed by reaction body", () => {
 	assert.equal(
 		formatReactionBlock("  use SQLite\nfor storage  ", "  agreed, simpler ops\nkeep WAL on  "),
-		"> use SQLite for storage\nagreed, simpler ops\nkeep WAL on",
+		"> use SQLite for storage\nagreed, simpler ops\nkeep WAL on\n",
 	);
 	assert.equal(DEFAULT_MAX_QUOTE_LENGTH, 280);
 });
