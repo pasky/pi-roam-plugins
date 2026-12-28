@@ -50,7 +50,7 @@ Adding a new folder under `plugins/<name>/` (with its own `plugin.json`) and cli
 
 ## Personal config (`config/`)
 
-`config/` is my `~/.config/pi`: global `AGENTS.md`, skills, prompt templates and keybindings. Installing the plugins does not touch it. Files that belong to a plugin live in that plugin's folder, with a relative symlink in `config/`:
+`config/` is my `~/.config/pi`: global `AGENTS.md`, skills (including `board`, an advisory board of models run on `pasky.side-agents` and `pasky.modes`), prompt templates and keybindings. Installing the plugins does not touch it. Files that belong to a plugin live in that plugin's folder, with a relative symlink in `config/`:
 
 - `config/server/default/keybindings.json` → `plugins/keyboard-flow/keybindings.json`
 - `config/skills/agent-setup` → `plugins/side-agents/skills/agent-setup`
