@@ -5,8 +5,9 @@ import { PI_WORKSPACE } from "@earendil-works/pi-roam/v1";
 import { useAction, useCommand, useHeld, useLinks, useSelection } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { RailRows, SessionNumbers } from "./contract.ts";
+import { foldProjects } from "./fold.ts";
 import { awaitNumber, JumpToSession, reveal } from "./jump.ts";
-import { emptyLastCss, numbersCss, railStore, tweaksOf } from "./model.ts";
+import { emptied, emptyLastCss, numbersCss, railStore, tweaksOf } from "./model.ts";
 import { railPlugin } from "./plugin.ts";
 import "./rail.css";
 
@@ -29,7 +30,10 @@ export function RailHold() {
 	const rows = list.kind === "ready" && !list.moreAfter ? list.rows : undefined;
 	const tweaks = useMemo(() => (rows === undefined ? undefined : tweaksOf(rows)), [rows]);
 	useEffect(() => {
-		if (tweaks !== undefined) railStore.write(tweaks);
+		if (tweaks === undefined) return;
+		const before = railStore.read();
+		railStore.write(tweaks);
+		foldProjects(emptied(before, tweaks));
 	}, [tweaks]);
 	const held = useHeld(SessionNumbers, NO_PARAMS, READ_NUMBERS);
 	const numbers = held.kind === "ready" ? held.held.data.numbers : undefined;

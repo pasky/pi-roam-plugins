@@ -37,6 +37,13 @@ export function tweaksOf(rows: readonly ModelRow[]): RailTweaks {
 	};
 }
 
+/** The projects that had sessions in `before` and stand without any in `after`. */
+export function emptied(before: RailTweaks, after: RailTweaks): WorkspaceId[] {
+	return [...after.projects]
+		.filter(([id, { rollup }]) => rollup === undefined && before.projects.get(id)?.rollup !== undefined)
+		.map(([id]) => id);
+}
+
 /** The style rules moving projects without sessions below the others (static rules make each level a flex column). */
 export function emptyLastCss({ projects }: RailTweaks): string {
 	const empty = [...projects].filter(([, { rollup }]) => rollup === undefined).map(([id]) => id);

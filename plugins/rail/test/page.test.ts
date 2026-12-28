@@ -81,6 +81,31 @@ it("sorts empty projects last, and says a project's sessions' state on its row o
 	}
 });
 
+it("folds a project once its last session is archived, not before, and lets the person open it again", async () => {
+	const page = await openPage({ plugins: [ROOT], as: owner, viewport: DESKTOP }, context);
+	try {
+		const { browser } = page;
+		const { pi, make, archive } = await rows(page);
+		const project = await make(Project.name, pi, "Project");
+		const first = await make(SessionWorkspace.name, project, "First");
+		const second = await make(SessionWorkspace.name, project, "Second");
+		const expanded = `document.querySelector('[data-coding-fold="${project}"]')?.ariaExpanded`;
+		// At the session archived last, so the address's path holds the project open.
+		await page.open(`/w/${pi}/${project}/${second}?app=pi.coding.app`);
+		await browser.wait(`${number(first)} === '"1"' && ${number(second)} === '"2"'`);
+		await archive(project, first);
+		await browser.wait(`document.querySelector('[data-coding-item="${first}"]') === null`);
+		assert.equal(await browser.evaluate(expanded), "true");
+		await archive(project, second);
+		await browser.wait(`${expanded} === "false"`);
+		await browser.click(`[data-coding-fold="${project}"]`);
+		await browser.wait(`${expanded} === "true"`);
+		assert.deepEqual(browser.errors, []);
+	} finally {
+		await page.close(context);
+	}
+});
+
 it("numbers sessions, and gives an archived session's number to the next one", async () => {
 	const page = await openPage({ plugins: [ROOT], as: owner, viewport: DESKTOP }, context);
 	try {
