@@ -284,6 +284,54 @@ test("worktree allocation, reuse, lock ownership, dirty skip, parent protection,
 	}
 });
 
+test("allocation never reuses a clean slot locked with `git worktree lock`", async () => {
+	const { repo, cleanup } = makeTempRepo("demo");
+	try {
+		const env = new NodeExecutionEnv({ cwd: repo });
+		const ctx = BACKGROUND_CONTEXT;
+		const repoCtx = await resolveRepoContext(env, repo, ctx);
+		assert.ok(repoCtx !== null);
+
+		const slot1 = join(repo, "..", slotDirName("demo", 1));
+		const slot2 = join(repo, "..", slotDirName("demo", 2));
+		runGit(repo, ["worktree", "add", "-b", "side-agent/kept", slot1]);
+		runGit(repo, ["worktree", "add", "-b", "side-agent/kept-too", slot2]);
+		runGit(repo, ["worktree", "lock", "--reason", "preserve this", slot1]);
+		runGit(repo, ["worktree", "lock", slot2]);
+
+		const allocate = (hint: string) =>
+			allocateWorktree(
+				env,
+				{
+					repo: repoCtx,
+					hint,
+					existingAgentIds: new Set(),
+					protectedWorktreePaths: new Set(),
+					session: `sess-${hint}` as SessionId,
+					parentSession: null,
+					parentAgentId: null,
+					depth: 1,
+					parentBranch: "",
+				},
+				ctx,
+			);
+
+		const fresh = await allocate("fresh");
+		assert.equal(fresh.reused, false);
+		assert.ok(fresh.worktreePath.endsWith("demo-agent-worktree-0003"));
+		assert.equal(runGit(slot1, ["branch", "--show-current"]), "side-agent/kept");
+		assert.equal(runGit(slot2, ["branch", "--show-current"]), "side-agent/kept-too");
+
+		// Unlocking makes the slot reusable again.
+		runGit(repo, ["worktree", "unlock", slot1]);
+		const reused = await allocate("reused");
+		assert.equal(reused.reused, true);
+		assert.equal(reused.worktreePath, realpathSync(slot1));
+	} finally {
+		cleanup();
+	}
+});
+
 test("spawning from a project that is itself a linked git worktree uses that project's name, pool, and .pi scripts", async () => {
 	const { root, repo: upstream, cleanup } = makeTempRepo("irssi-llmagent");
 	try {

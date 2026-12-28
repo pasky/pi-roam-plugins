@@ -1,6 +1,6 @@
 // Git worktree pool manager over Pi Roam's `ExecutionEnv` (works on This device, SSH hosts, and Radius machines):
 // - Deterministic sibling pool: `../<repoBasename>-agent-worktree-####`
-// - Reuses clean unlocked slots, protects parent worktrees while nested children live, prunes merged old branches
+// - Reuses clean slots without a Pi or `git worktree lock` lock, protects parent worktrees while nested children live, prunes merged old branches
 // - Symlinks `.pi/side-agent-*` from the main repo into each worktree
 // - Writes `.pi/active.lock` with parentRepo/parentBranch/agentId metadata so `.pi/side-agent-finish.sh` needs no
 //   persistent shell env vars
@@ -260,6 +260,8 @@ type PorcelainWorktree = {
 	readonly path: string;
 	readonly branch: string;
 	readonly detached: boolean;
+	/** Locked with `git worktree lock` (independent of our own `.pi/active.lock`). */
+	readonly gitLocked: boolean;
 };
 
 /** Parse `git worktree list --porcelain` output. */
@@ -275,6 +277,7 @@ export function parseWorktreePorcelain(output: string): readonly PorcelainWorktr
 		let path = "";
 		let branch = "";
 		let detached = false;
+		let gitLocked = false;
 		for (const line of lines) {
 			if (line.startsWith("worktree ")) path = trimTrailingSlash(line.slice("worktree ".length).trim());
 			else if (line.startsWith("branch ")) {
@@ -282,9 +285,11 @@ export function parseWorktreePorcelain(output: string): readonly PorcelainWorktr
 				branch = ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : ref;
 			} else if (line === "detached") {
 				detached = true;
+			} else if (line === "locked" || line.startsWith("locked ")) {
+				gitLocked = true;
 			}
 		}
-		if (path !== "") entries.push({ path, branch, detached });
+		if (path !== "") entries.push({ path, branch, detached, gitLocked });
 	}
 	return entries;
 }
@@ -479,6 +484,8 @@ async function chooseWorktreeSlot(
 
 		const wt = registeredByPath.get(canonSlot);
 		if (wt !== undefined) {
+			// `git worktree lock` only stops prune/move/remove, not our reset + clean, so honor it explicitly.
+			if (wt.gitLocked) continue;
 			if (await isDirtyWorktree(env, slotPath, context)) continue;
 			return { kind: "reuse", path: canonSlot, previousBranch: wt.branch };
 		}
