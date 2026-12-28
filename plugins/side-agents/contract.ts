@@ -1,10 +1,14 @@
 // Contract for pasky.side-agents:
 // - `SideAgentToolsKind` (`pasky.side-agents.tools`): overrideable AgentTools configuration Thing with per-tool switches
-//   (`start`, `list`, `wait_any`, `archive`, `manage`) and server-brokered methods for spawning & coordinating worktree sessions.
+//   (`start`, `send`, `status`, `stop`, `list`, `archive`, `manage`) and server-brokered methods for spawning &
+//   coordinating worktree sessions.
 // - `SideAgentDirectory`: live directory remote on Server for web UI (sidebar nesting, start-screen per-project toggle,
 //   Cmd+K management & orphan-lock cleanup).
 // - `SideAgentWorker`: per-session worker remote on Server for reading immutable `<side_agent>` metadata, running
-//   auto-provisioning when started from the start screen with the Side agent toggle ON, and awaiting slow start scripts.
+//   auto-provisioning when started from the start screen with the Side agent toggle ON, awaiting slow start scripts,
+//   and forwarding child `onRunEnd` reports to the parent session.
+// - `SideAgentInspect`: server-only worker remote hosted on each session's worker for bounded transcript-tail inspection
+//   (`status`).
 
 import {
 	admin,
@@ -20,6 +24,7 @@ import {
 	oneOf,
 	opt,
 	Server,
+	Session,
 	SessionId,
 	type Static,
 	str,
@@ -46,7 +51,7 @@ export const SideAgentSessions = sideAgentsPlugin.selection("sessions", {
 });
 
 /** The side-agent tools' switches (each matches its tool name under `pasky__side_agents__tools`). */
-export const SIDE_AGENT_SWITCHES = ["start", "list", "wait_any", "archive"] as const;
+export const SIDE_AGENT_SWITCHES = ["start", "send", "status", "stop", "list", "archive"] as const;
 
 const { Tool, Disabled } = switchSchemas(SIDE_AGENT_SWITCHES);
 
@@ -55,12 +60,6 @@ export const SideAgentRunState = oneOf("idle", "busy", "failed", "stopped", "arc
 
 /** Live run state of a side-agent session (see `SideAgentRunState`). */
 export type SideAgentRunState = Static<typeof SideAgentRunState>;
-
-/** Waitable terminal/attention states for `wait_any`. */
-export const WaitTargetState = oneOf("idle", "failed", "stopped", "archived");
-
-/** Waitable target state (see `WaitTargetState`). */
-export type WaitTargetState = Static<typeof WaitTargetState>;
 
 /** Persisted record of one side-agent session. */
 export const SideAgentRecord = obj({
@@ -127,15 +126,75 @@ export const ListResult = obj({
 /** Result of `side_agent_list` (see `ListResult`). */
 export type ListResult = Static<typeof ListResult>;
 
-/** Result of `side_agent_wait_any`. */
-export const WaitAnyResult = obj({
-	timedOut: bool(),
-	matched: arr(SideAgentInfo),
-	states: arr(SideAgentInfo),
+/** Result of `side_agent_send`. */
+export const SendResult = obj({
+	session: SessionId,
+	agentId: union([str(), nul()]),
+	sent: bool(),
 });
 
-/** Result of `side_agent_wait_any` (see `WaitAnyResult`). */
-export type WaitAnyResult = Static<typeof WaitAnyResult>;
+/** Result of `side_agent_send` (see `SendResult`). */
+export type SendResult = Static<typeof SendResult>;
+
+/** One recent transcript/live item returned by `status` (or attached to a failure report). */
+export const StatusEvent = obj({
+	at: opt(EpochMs),
+	kind: str(),
+	summary: str(),
+});
+
+/** One recent transcript/live item (see `StatusEvent`). */
+export type StatusEvent = Static<typeof StatusEvent>;
+
+/** Result of `side_agent_status`. */
+export const StatusResult = obj({
+	session: SessionId,
+	agentId: union([str(), nul()]),
+	name: str(),
+	branch: union([str(), nul()]),
+	worktreePath: union([str(), nul()]),
+	state: SideAgentRunState,
+	archived: bool(),
+	turns: opt(int({ min: 0 })),
+	events: arr(StatusEvent),
+	workerUnavailable: opt(bool()),
+});
+
+/** Result of `side_agent_status` (see `StatusResult`). */
+export type StatusResult = Static<typeof StatusResult>;
+
+/** Result of `SideAgentInspect.tail` from a session's worker. */
+export const TailResult = obj({
+	state: oneOf("idle", "busy"),
+	turns: opt(int({ min: 0 })),
+	events: arr(StatusEvent),
+});
+
+/** Result of `SideAgentInspect.tail` (see `TailResult`). */
+export type TailResult = Static<typeof TailResult>;
+
+/** Result of `side_agent_stop`. */
+export const StopResult = obj({
+	session: SessionId,
+	agentId: str(),
+	stopped: bool(),
+});
+
+/** Result of `side_agent_stop` (see `StopResult`). */
+export type StopResult = Static<typeof StopResult>;
+
+/** Child run-end payload sent from worker `onRunEnd` to `SideAgentWorker.reportRunEnd`. */
+export const RunEndReport = obj({
+	taskId: str({ min: 1 }),
+	kind: oneOf("answered", "unanswered"),
+	text: opt(str()),
+	reason: opt(str()),
+	detail: opt(str()),
+	events: opt(arr(StatusEvent)),
+});
+
+/** Child run-end payload (see `RunEndReport`). */
+export type RunEndReport = Static<typeof RunEndReport>;
 
 /** Result of `side_agent_archive`: each requested session is in exactly one of the lists. */
 export const ArchiveResult = obj({
@@ -197,8 +256,8 @@ export type StartScriptResult = Static<typeof StartScriptResult>;
  */
 export const SideAgentToolsKind = sideAgentsPlugin.thing("tools", {
 	implements: AgentTools,
-	// Version 2 added `archive` (bump on every member or switch change).
-	version: 2,
+	// Version 3 replaced `wait_any` with self-contained `send`, `status`, and `stop` (bump on every member/switch change).
+	version: 3,
 	make: { atLeast: { people: editor, agents: admin } },
 	override: true,
 	state: { disabled: Disabled },
@@ -213,17 +272,27 @@ export const SideAgentToolsKind = sideAgentsPlugin.thing("tools", {
 			}),
 			StartResult,
 		),
+		/** Send a message to a direct child side agent (by `agentId` or `session`) or `"parent"`. */
+		send: method(
+			obj({
+				target: str({ min: 1, max: 200 }),
+				message: str({ min: 1, max: SAID_MAX }),
+				steer: opt(bool()),
+			}),
+			SendResult,
+		),
+		/** Inspect recent transcript entries and live running state of a direct child or `"parent"`. */
+		status: method(
+			obj({
+				target: str({ min: 1, max: 200 }),
+				entries: opt(int({ min: 1, max: 50 })),
+			}),
+			StatusResult,
+		),
+		/** Stop the running turn of a direct child side agent (by `agentId` or `session`). */
+		stop: method(obj({ target: str({ min: 1, max: 200 }) }), StopResult),
 		/** List this session's parent, direct children, and sibling/project side agents with live run states. */
 		list: method(obj({}), ListResult),
-		/** Wait reactively until any of `sessions` enters one of `states` (default: idle, failed, stopped, archived). */
-		waitAny: method(
-			obj({
-				sessions: arr(SessionId),
-				states: opt(arr(WaitTargetState)),
-				timeoutMs: opt(int({ min: 1_000, max: 600_000 })),
-			}),
-			WaitAnyResult,
-		),
 		/** Archive finished side agents the calling session itself spawned (busy ones and others' are refused). */
 		archive: method(obj({ sessions: arr(SessionId) }), ArchiveResult),
 	},
@@ -232,7 +301,7 @@ export const SideAgentToolsKind = sideAgentsPlugin.thing("tools", {
 		use: {
 			label: messages.message("tickUse"),
 			for: "agents",
-			gives: ["read", "start", "list", "waitAny", "archive"],
+			gives: ["read", "start", "send", "status", "stop", "list", "archive"],
 			atLeast: viewer,
 		},
 		edit: {
@@ -284,7 +353,7 @@ export const SideAgentDirectory = sideAgentsPlugin.remote("directory", {
  * started from "What do you want to do?" with the Side agent toggle ON, and await slow `.pi/side-agent-start.sh` runs.
  */
 export const SideAgentWorker = sideAgentsPlugin.remote("worker", {
-	version: 1,
+	version: 2,
 	params: { session: SessionId },
 	hostAddress: () => Server(),
 	admission: obj({}),
@@ -300,5 +369,20 @@ export const SideAgentWorker = sideAgentsPlugin.remote("worker", {
 			AutoProvisionResult,
 		),
 		awaitStartScript: method(obj({}), StartScriptResult),
+		reportRunEnd: method(RunEndReport, obj({ delivered: bool() })),
+	},
+});
+
+/**
+ * Server-only worker remote hosted on each session's worker (`Session({ session })`) for bounded transcript-tail
+ * inspection (`status`). Admitted strictly for the server principal.
+ */
+export const SideAgentInspect = sideAgentsPlugin.remote("inspect", {
+	version: 1,
+	params: { session: SessionId },
+	hostAddress: ({ session }) => Session({ session }),
+	admission: obj({}),
+	methods: {
+		tail: method(obj({ entries: opt(int({ min: 1, max: 50 })) }), TailResult),
 	},
 });

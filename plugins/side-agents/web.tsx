@@ -26,8 +26,10 @@ export default defineFacet((_host, self) => {
 		hiddenLine: messages.message("hiddenLine"),
 		labels: {
 			start: { label: messages.message("toolStart"), line: messages.message("toolStartLine") },
+			send: { label: messages.message("toolSend"), line: messages.message("toolSendLine") },
+			status: { label: messages.message("toolStatus"), line: messages.message("toolStatusLine") },
+			stop: { label: messages.message("toolStop"), line: messages.message("toolStopLine") },
 			list: { label: messages.message("toolList"), line: messages.message("toolListLine") },
-			wait_any: { label: messages.message("toolWaitAny"), line: messages.message("toolWaitAnyLine") },
 			archive: { label: messages.message("toolArchive"), line: messages.message("toolArchiveLine") },
 		},
 	});

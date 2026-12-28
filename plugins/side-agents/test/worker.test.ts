@@ -15,23 +15,28 @@ import {
 	BACKGROUND_CONTEXT as context,
 	idOf,
 	PI_WORKSPACE,
+	sessionOf,
 	ThingsList,
 	until,
 	Workspace,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
-import { OneThing } from "@earendil-works/pi-roam/v1/server";
+import { OneThing, Things } from "@earendil-works/pi-roam/v1/server";
+import { SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
+	callAnswer,
 	owner,
 	TEST_MODEL_PROVIDER,
 	type TestHarness,
 	type TestServer,
 	testHarness,
+	testModelProvider,
 	testServer,
 } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
-import { SideAgentDirectory, SideAgentToolsKind } from "../contract.ts";
+import { SideAgentDirectory, SideAgentInspect, SideAgentToolsKind } from "../contract.ts";
+import { migrateSwitches } from "../switches.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 
@@ -118,7 +123,7 @@ it("loads cleanly without registry conflicts, persists per-workspace toggle, and
 	assert.match(codemodeResult.text, /"children":\s*\[\]/);
 });
 
-it("archives only side agents the caller spawned, frees the slot's lock, and takes it again on restore", async () => {
+it("auto-reports child completion to parent, supports send/status/stop/archive with strict direct-child auth, and manages slot locks", async () => {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "side-agents-archive-")));
 	const repo = join(root, "demo");
 	mkdirSync(repo);
@@ -127,52 +132,226 @@ it("archives only side agents the caller spawned, frees the slot's lock, and tak
 	git("init", "-q", "-b", "main");
 	git("commit", "-q", "--allow-empty", "-m", "initial");
 
-	let spawner: TestHarness | undefined;
 	try {
-		const machine = await t.host.root(async (ctx) => {
+		const by = await owner(t, context);
+		const { machine, piWs } = await t.host.root(async (ctx) => {
 			const one = await ctx.get(OneThing, { kind: ThisDevice.name });
-			return until(one.thing, (thing) => thing !== "", ctx);
+			const m = await until(one.thing, (thing) => thing !== "", ctx);
+			const things = await ctx.get(Things, {});
+			const pi = await things.pi({}, ctx);
+			return { machine: m, piWs: pi };
 		}, context);
-		spawner = await testHarness(t, { plugins: [ROOT], location: { machine, folder: repo } as never }, context);
 
-		const tool = (name: "start" | "archive" | "wait_any") => `tools.${agentTool(SideAgentToolsKind.name, name)}`;
-		const script = `
-			const child = await ${tool("start")}({ description: "hello", branchHint: "kid" });
-			const waited = await ${tool("wait_any")}({ sessions: [child.session], timeoutMs: 20000 });
-			const done = await ${tool("archive")}({ sessions: [child.session, ${JSON.stringify(h.session)}] });
-			const after = await ${tool("wait_any")}({ sessions: [child.session], states: ["archived"], timeoutMs: 20000 });
-			return { child, waited, done, after };`;
-		spawner.respond([
-			fauxAssistantMessage([fauxToolCall("codemode", { code: script })], { stopReason: "toolUse" }),
-			fauxAssistantMessage([fauxText("Done.")]),
-		]);
-		await spawner.ask("Spawn, then archive", context);
+		const tool = (name: "start" | "send" | "status" | "stop" | "list" | "archive") =>
+			`tools.${agentTool(SideAgentToolsKind.name, name)}`;
 
-		const result = spawner.results().find((r) => r.tool === "codemode");
-		assert.ok(result !== undefined && !result.isError, result?.text);
-		const out = JSON.parse(result.text.slice(result.text.indexOf("{")));
-		assert.deepEqual(out.done.archived, [out.child.session]);
-		assert.deepEqual(out.done.refused, [{ session: h.session, reason: "not a side agent this session spawned" }]);
-		assert.equal(out.after.matched[0]?.state, "archived");
+		// Child step 2 tests child -> parent `status({ target: "parent" })` and `send({ target: "parent", ... })`.
+		const childToParentScript = `
+			const parentSt = await ${tool("status")}({ target: "parent" });
+			const ping = await ${tool("send")}({ target: "parent", message: "Child ping to parent" });
+			return { parentEvents: parentSt.events.length, pingSent: ping.sent };`;
 
-		// The lifecycle watcher releases the slot's lock soon after, and takes it again on Restore.
-		const lock = join(out.child.worktreePath, ".pi/active.lock");
+		// Dedicated model provider for the child side agent so parent & child scripts never collide.
+		const childProvider = await testModelProvider(
+			t,
+			{
+				workspace: piWs,
+				by,
+				name: "ChildFaux",
+				script: ["Child answer #1", callAnswer("codemode", { code: childToParentScript }), "Child answer #2"],
+			},
+			context,
+		);
+		const childModel = { provider: childProvider, model: "faux-1", thinking: "off" };
+
+		// Script 1 on parent: start child, verify non-child auth refusals, and end turn (no polling).
+		const startScript = `
+			const child = await ${tool("start")}({ description: "hello from parent", branchHint: "kid", model: ${JSON.stringify(childModel)} });
+			const unauthorized = {};
+			for (const [k, fn] of [
+				["send", () => ${tool("send")}({ target: ${JSON.stringify(h.session)}, message: "nope" })],
+				["status", () => ${tool("status")}({ target: ${JSON.stringify(h.session)} })],
+				["stop", () => ${tool("stop")}({ target: ${JSON.stringify(h.session)} })],
+			]) {
+				try { await fn(); unauthorized[k] = "allowed"; }
+				catch (e) { unauthorized[k] = String(e.message ?? e); }
+			}
+			return { agentId: child.agentId, unauthorized };`;
+
+		// Script 2 on parent (triggered after receiving Child answer #1): send follow-up to child.
+		const sendScript = `
+			const sent = await ${tool("send")}({ target: "kid", message: "follow up from parent" });
+			return { sent };`;
+
+		// Script 3 on parent (triggered after receiving Child answer #2): inspect status (default 3 entries), stop, archive.
+		const finishScript = `
+			const list = await ${tool("list")}({});
+			const kid = list.children[0];
+			const st = await ${tool("status")}({ target: kid.agentId });
+			const stopped = await ${tool("stop")}({ target: kid.agentId });
+			const done = await ${tool("archive")}({ sessions: [kid.session, ${JSON.stringify(h.session)}] });
+			return { stCount: st.events.length, stopped: stopped.stopped, archivedCount: done.archived.length, refusedReason: done.refused[0]?.reason };`;
+
+		const parentProvider = await testModelProvider(
+			t,
+			{
+				workspace: piWs,
+				by,
+				name: "ParentFaux",
+				script: [
+					callAnswer("codemode", { code: startScript }),
+					"Spawned child.",
+					callAnswer("codemode", { code: sendScript }),
+					"Sent follow-up.",
+					callAnswer("codemode", { code: finishScript }),
+					"All finished.",
+				],
+			},
+			context,
+		);
+
+		// Create a REAL parent session (full worker with SessionControl + pasky.side-agents).
+		const parentSession = await t.host.root(async (ctx) => {
+			const place = await ctx.get(Workspace, { workspace: piWs });
+			try {
+				const made = await withTicks(place, "make")!.makeWorkspace(
+					{
+						kind: SessionWorkspace.name,
+						name: "Parent",
+						input: {
+							location: { kind: "folder", location: { machine, folder: repo } },
+							model: { provider: parentProvider, model: "faux-1", thinking: "off" },
+						},
+					},
+					ctx,
+				);
+				return sessionOf(made.workspace);
+			} finally {
+				place.release();
+			}
+		}, context);
+
+		const sendToParent = async (text: string, reqId: string) => {
+			await t.host.root(async (ctx) => {
+				const control = await ctx.get(SessionControl, { session: parentSession });
+				try {
+					await control.send(
+						{
+							text,
+							requestId: reqId,
+							author: { kind: "person", person: by.person, name: by.name },
+							whenBusy: "followUp",
+						},
+						ctx,
+					);
+				} finally {
+					control.release();
+				}
+			}, context);
+		};
+
+		const waitForParentEvent = async (predicate: (summary: string) => boolean, label: string) => {
+			let lastEvents: unknown = [];
+			for (let i = 0; i < 150; i++) {
+				const tail = await t.host.root(async (ctx) => {
+					const inspect = await ctx.get(SideAgentInspect, { session: parentSession });
+					try {
+						return await inspect.tail({ entries: 40 }, ctx);
+					} finally {
+						inspect.release();
+					}
+				}, context);
+				lastEvents = tail.events;
+				if (tail.events.some((e) => predicate(e.summary))) {
+					return tail.events;
+				}
+				await new Promise((r) => setTimeout(r, 100));
+			}
+			throw new Error(`Timed out waiting for ${label}: ${JSON.stringify(lastEvents, null, 2)}`);
+		};
+
+		// Turn 1: parent starts child; child auto-reports "Child answer #1" back to parent.
+		await sendToParent("Step 1: start child", "test-parent-1");
+		await waitForParentEvent(
+			(s) => s.includes("[side-agent kid · answered") && s.includes("Child answer #1"),
+			"Child answer #1 auto-report",
+		);
+		// Wait until parent is idle before kicking Turn 2 so script steps stay aligned.
+		await waitForParentEvent((s) => s.includes("Spawned child."), "Turn 1 completion");
+
+		// Turn 2: parent calls send({ target: "kid", ... }); child inspects parent status, pings parent, and auto-reports "Child answer #2".
+		await sendToParent("Step 2: follow up", "test-parent-2");
+		await waitForParentEvent((s) => s.includes("Child ping to parent"), "child -> parent send");
+		await waitForParentEvent(
+			(s) => s.includes("[side-agent kid · answered") && s.includes("Child answer #2"),
+			"Child answer #2 auto-report",
+		);
+		await waitForParentEvent((s) => s.includes("Sent follow-up."), "Turn 2 completion");
+
+		// Turn 3: parent inspects status (default 3 entries), stops idle child, and archives.
+		await sendToParent("Step 3: status and archive", "test-parent-3");
+		const events = await waitForParentEvent((s) => s.includes("All finished."), "Turn 3 completion");
+
+		// Verify unauthorized refusals and status/stop/archive outputs via parent's tool results.
+		const toolResults = events.filter((e) => e.kind === "pi.tool-result");
+		assert.ok(toolResults.length >= 3, `expected >= 3 codemode results, got ${toolResults.length}`);
+		assert.match(toolResults[0]!.summary, /not a direct child/i);
+		assert.match(toolResults[2]!.summary, /"stCount":3/);
+		assert.match(toolResults[2]!.summary, /"stopped":false/);
+		assert.match(toolResults[2]!.summary, /"archivedCount":1/);
+		assert.match(toolResults[2]!.summary, /not a side agent this session spawned/);
+
+		// Inspect the child record from SideAgentDirectory to check worktree lock release on archive & retake on restore.
+		const childRec = await t.host.root(async (ctx) => {
+			const dir = await ctx.get(SideAgentDirectory, {});
+			try {
+				const recs = await until(
+					withTicks(dir, "use")!.records,
+					(rows) => rows.some((r) => r.parentSession === parentSession),
+					ctx,
+				);
+				return recs.find((r) => r.parentSession === parentSession)!;
+			} finally {
+				dir.release();
+			}
+		}, context);
+
+		assert.equal(childRec.agentId, "kid");
+		// Also verify `status` default tail size (<= 3 entries) directly via SideAgentInspect on the child once restored.
+		const lock = join(childRec.worktreePath, ".pi/active.lock");
 		const lockBecomes = async (present: boolean) => {
 			for (let i = 0; i < 100 && existsSync(lock) !== present; i++) await new Promise((r) => setTimeout(r, 50));
 			assert.equal(existsSync(lock), present);
 		};
 		await lockBecomes(false);
 		await t.host.root(async (ctx) => {
-			const place = await ctx.get(Workspace, { workspace: PI_WORKSPACE });
+			const place = await ctx.get(Workspace, { workspace: piWs });
 			try {
-				await withTicks(place, "move")!.archiveWorkspace({ workspace: out.child.session, archived: false }, ctx);
+				await withTicks(place, "move")!.archiveWorkspace({ workspace: childRec.session, archived: false }, ctx);
 			} finally {
 				place.release();
 			}
 		}, context);
 		await lockBecomes(true);
+
+		const childTail = await t.host.root(async (ctx) => {
+			const inspect = await ctx.get(SideAgentInspect, { session: childRec.session });
+			try {
+				return await inspect.tail({}, ctx);
+			} finally {
+				inspect.release();
+			}
+		}, context);
+		assert.ok(
+			childTail.events.length > 0 && childTail.events.length <= 3,
+			`expected 1..3 events, got ${childTail.events.length}`,
+		);
 	} finally {
-		await spawner?.close(context);
 		rmSync(root, { recursive: true, force: true });
 	}
+});
+
+it("migrates v2 disabled switches to v3 by dropping wait_any and keeping known switches including manage", () => {
+	const migrated = migrateSwitches(["wait_any", "start", "manage", "unknown_switch"]);
+	assert.deepEqual(migrated, ["start", "manage"]);
 });

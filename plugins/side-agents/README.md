@@ -10,10 +10,13 @@ Port of [`pi-side-agents`](https://github.com/pasky/pi-side-agents) to Pi Roam: 
   - **Archiving** a side-agent session automatically releases `<worktree>/.pi/active.lock` so the slot returns to the pool (while leaving unmerged branches parked in git).
   - **Restoring** an archived side-agent session resumes its worktree in place if still on the branch, or allocates a free slot, checks out `side-agent/<slug>`, moves the session's folder, and posts a directory-change notice.
   - **Deleting** a session cleans up its lock and database record via `SessionRemoved`.
-- **Agent orchestration tools (`pasky__side_agents__tools`):** switchable under **Settings → Agent tools → Side agents**, reusing `pi.agent-to-agent` (`send`, `answer`, `stop`):
-  - `start({ description, branchHint, model?, mode? })` — spawns a child session (up to depth 3) in the same project, resolves `mode` against `pasky.modes.modes`, opens its `a2a` inbox, runs `.pi/side-agent-start.sh`, and sends `description`.
-  - `list({})` — returns `{ self, parent, children, all }` with live run states (`idle`, `busy`, `failed`, `stopped`, `archived`) and session IDs for `pi__agent_to_agent__messages`.
-  - `wait_any({ sessions, states?, timeoutMs? })` — reactive wait across a set of side-agent sessions (no polling).
+- **Agent orchestration tools (`pasky__side_agents__tools`):** switchable under **Settings → Agent tools → Side agents**:
+  - `start({ description, branchHint, model?, mode? })` — spawns a child session (up to depth 3) in the same project, resolves `mode` against `pasky.modes.modes`, opens its `a2a` inbox, runs `.pi/side-agent-start.sh`, sends `description`, and automatically delivers the child's final answer, error, or stop back to the parent when the run finishes.
+  - `send({ target, message, steer? })` — sends a steering or follow-up message to a direct child (by `agentId` or `session` ID) or `"parent"`.
+  - `status({ target, entries? })` — inspects a direct child or `"parent"` with live state and a bounded tail of the newest transcript entries (default 3) plus any active tool/retry.
+  - `stop({ target })` — aborts the running turn of a direct child.
+  - `list({})` — returns `{ self, parent, children, all }` with live run states (`idle`, `busy`, `failed`, `stopped`, `archived`).
+  - `archive({ sessions })` — archives finished direct children and returns their worktree slots to the reuse pool.
   - `archive({ sessions })` — archives finished side agents the calling session itself spawned (not busy ones, nor other sessions'), releasing their slots; returns `{ archived, refused }`.
 - **Prompt-cache-safe `<side_agent>` context:** injected only into side-agent sessions with immutable birth facts (branch, worktree, finish workflow, and parent session ID for `a2a` reporting).
 - **Visual sidebar nesting:** child sessions spawned by an agent nest visually under their parent session in the sidebar using CSS flex `order` and Pi Roam's native `--rail-depth` indentation (no DOM reparenting, full compatibility with Pinned/Archive/Things/`pasky.subscriptions`).

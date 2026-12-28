@@ -50,13 +50,14 @@ model):
 ```js
 return await tools.pasky__side_agents__tools__start({
   branchHint: "board-chair-<word>",
-  description: "You are the chair of the board in <BOARD>. Read ~/.config/pi/skills/board/SKILL.md and run §2–§5. Don't ask the user anything. When memo.md is written and the seats are archived, message your parent session (steer: true) that the memo is ready, with its path, then stop.",
+  description: "You are the chair of the board in <BOARD>. Read ~/.config/pi/skills/board/SKILL.md and run §2–§5. Don't ask the user anything. When memo.md is written and the seats are archived, notify your parent with pasky__side_agents__tools__send({ target: 'parent', message: 'Memo ready: <BOARD>/memo.md' }), then stop.",
 });
 ```
 
-Tell the user briefly what you convened and **end your turn**: the chair's
-message wakes you for §6. Don't block or poll. If the user asks meanwhile, look
-at `BOARD` and at `pasky__side_agents__tools__list`.
+Tell the user briefly what you convened and **end your turn**: ignore any early
+turn-1 "seats started" auto-report from the chair, and run §6 once the chair
+messages you that `memo.md` is ready. Don't block or poll. If the user asks
+meanwhile, look at `BOARD` and at `pasky__side_agents__tools__status` / `list`.
 
 Side agents need a git repository and nest at most 3 deep. Starting from depth 2
 there is no room for a chair plus seats: be the chair yourself.
@@ -69,44 +70,29 @@ there is no room for a chair plus seats: be the chair yourself.
   experiments and a session the user can open and read. Start each with
   `pasky__side_agents__tools__start({ mode, branchHint: "board-<seat>-<word>",
   description })`; description = seat rules below + charter path + phase 1. Keep
-  the returned `session` ids in `BOARD/seats.json`.
-- Each round: write instructions to `BOARD/prompts/<NN>-<seat>.md`, then
-  `pi__agent_to_agent__messages__send({ session, message, steer: true })` a
+  the returned `session` ids and current phase/round state in `BOARD/seats.json`.
+- Each round: write instructions to `BOARD/prompts/<NN>-<seat>.md`, then call
+  `pasky__side_agents__tools__send({ target: session, message })` with a
   one-liner pointing at it.
-- Barrier, after the kickoffs and after each round's sends. A seat is done when
-  it is idle **and** its output file exists: a file alone may still be
-  rewritten, and idle alone may be from before your message landed.
-
-  ```js
-  // @options: {"timeout_ms": 600000}
-  const seats = { fable: { session: "…", file: "/abs/BOARD/rounds/01-fable.md" } /* , … */ };
-  const deadline = Date.now() + 540_000;
-  const pending = new Set(Object.keys(seats)), done = [], dead = [], idleNoFile = {};
-  while (pending.size && Date.now() < deadline - 1000) {
-    const { states } = await tools.pasky__side_agents__tools__wait_any({
-      sessions: [...pending].map((n) => seats[n].session),
-      timeoutMs: Math.max(1000, deadline - Date.now()),
-    });
-    for (const n of [...pending]) {
-      const state = states.find((x) => x.session === seats[n].session)?.state;
-      if (state === "busy") { idleNoFile[n] = 0; continue; }
-      const has = (await tools.bash({ command: `test -s '${seats[n].file}'` })).exitCode === 0;
-      if (state === "idle" && has) { done.push(n); pending.delete(n); }
-      else if (state !== "idle") { dead.push(`${n}: ${state}`); pending.delete(n); }
-      else if ((idleNoFile[n] = (idleNoFile[n] ?? 0) + 1) >= 3) pending.delete(n);
-    }
-    if (pending.size) await tools.bash({ command: "sleep 5" });
-  }
-  return { done, dead, stillBusy: [...pending], missingFile: Object.keys(idleNoFile).filter((n) => idleNoFile[n] >= 3) };
-  ```
-
-  `stillBusy` → run it again for those. `missingFile` → one nudge, then wait
-  again. `dead` (failed, stopped, archived) → continue with ≥2 seats and say so
-  in the memo.
+- **Barrier (event-driven — never poll):** after starting the seats or sending a
+  round's prompts, **end your turn**. Each seat's final answer, failure, or stop
+  is delivered back to you automatically. Whenever a seat report arrives:
+  - Check `test -s <expected-file>` for each pending seat (`BOARD/items/<seat>.md`
+    for phase 1, `BOARD/rounds/<NN>-<seat>.md` for discussion rounds).
+  - If a seat answered without writing a non-empty file, nudge it once via
+    `pasky__side_agents__tools__send({ target, message })` and end your turn.
+  - If a seat failed, stopped, or archived (`dead`), continue with ≥2 seats and
+    say so in the memo.
+  - If a seat has been silent unusually long, inspect it once with
+    `pasky__side_agents__tools__status({ target })` (never loop).
+  - Do not start the next round until every live seat's output file for the
+    current phase/round exists and is non-empty; otherwise end your turn and wait
+    for the remaining seat reports.
 - Read seats' Position blocks by default; open full posts only where a crux
   needs it.
-- End: once the memo is written, `pasky__side_agents__tools__archive({ sessions })`
-  the seats (nothing to merge; the user can restore them).
+- End: once `BOARD/memo.md` is written, `pasky__side_agents__tools__archive({ sessions })`
+  the seats (nothing to merge; the user can restore them), then send the memo
+  path to your parent via `pasky__side_agents__tools__send({ target: "parent", message })`.
 
 Seat rules (include in every kickoff):
 
@@ -116,14 +102,13 @@ Seat rules (include in every kickoff):
 > experiments in your own worktree when a phase asks for evidence. Read
 > project files via the absolute paths in `BOARD/context.md`. Write only the
 > file you are told to, under `BOARD`. Do not read other seats' files until a
-> phase gives you their paths, and never read or message other sessions, your
-> parent included (this overrides your side-agent instructions to report back):
-> the chair sees you go idle. Leave your worktree clean after each phase. Be
-> specific and concrete; keep round posts short, roughly 700 words — a guide,
-> not a limit to trim to (everyone re-reads them every round; phase-1 items
-> aren't capped). Never concede just because
+> phase gives you their paths, and never read or message other seats. Leave your
+> worktree clean after each phase. Be specific and concrete; keep round posts
+> short, roughly 700 words — a guide, not a limit to trim to (everyone re-reads
+> them every round; phase-1 items aren't capped). Never concede just because
 > others disagree — only to a named argument or evidence. When done with a
-> phase, stop and wait.
+> phase, finish with a 1-line confirmation naming the file you wrote (your final
+> answer is delivered to the chair automatically) and wait for the next prompt.
 
 ## 3. Phases
 

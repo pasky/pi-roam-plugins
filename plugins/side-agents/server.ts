@@ -2,11 +2,13 @@
 // - Chord SQLite tables for tracked side-agent sessions (`AgentsTable`) and per-(person, workspace) start-screen
 //   toggles (`TogglesTable`).
 // - `SideAgentToolsKind` (`pasky.side-agents.tools`): AgentTools configuration Thing with switches and server-brokered
-//   `start`, `list`, `waitAny`, and `archive` methods (creating child sessions in the same Project and opening their `a2a` inbox).
+//   `start`, `send`, `status`, `stop`, `list`, and `archive` methods (creating child sessions in the same Project and
+//   opening their `a2a` inbox).
 // - `SideAgentDirectory`: page-facing live directory for sidebar nesting, start-screen toggle persistence, draft branch
 //   hints, and orphan worktree lock inspection/reclaim.
 // - `SideAgentWorker`: worker-only endpoint for reading immutable `<side_agent>` metadata, auto-provisioning worktrees
-//   for sessions created with the start-screen toggle ON, and awaiting slow `.pi/side-agent-start.sh` runs.
+//   for sessions created with the start-screen toggle ON, awaiting slow `.pi/side-agent-start.sh` runs, and forwarding
+//   child `onRunEnd` reports to the parent session.
 // - Background lifecycle watcher: releases `.pi/active.lock` when a side-agent session is archived, restores/re-homes
 //   its worktree when unarchived, and cleans up records on permanent removal (`SessionRemoved`).
 
@@ -16,6 +18,7 @@ import {
 	BACKGROUND_CONTEXT,
 	bool,
 	type Caller,
+	type Context,
 	type Ctx,
 	constant,
 	contribute,
@@ -24,6 +27,7 @@ import {
 	type EpochMs,
 	eq,
 	forbidden,
+	idOf,
 	invalid,
 	isChordError,
 	json,
@@ -40,6 +44,7 @@ import {
 	SessionId,
 	sessionOf,
 	str,
+	ThingsList,
 	union,
 	until,
 	untilAborted,
@@ -59,7 +64,6 @@ import {
 	Things,
 	thingServer,
 	uuidv7,
-	WorkspaceKindOf,
 } from "@earendil-works/pi-roam/v1/server";
 import { setSessionInbox } from "@earendil-works/pi-roam/v1/server/agent-to-agent";
 import {
@@ -78,18 +82,23 @@ import {
 	type AutoProvisionResult,
 	type ListResult,
 	MAX_AGENT_DEPTH,
+	type RunEndReport,
+	type SendResult,
 	SIDE_AGENT_SWITCHES,
 	SideAgentDirectory,
 	type SideAgentInfo,
+	SideAgentInspect,
 	SideAgentRecord,
 	type SideAgentRunState,
 	SideAgentSessions,
+	type SideAgentToolsId,
 	SideAgentToolsKind,
 	SideAgentWorker,
 	type StartResult,
 	type StartScriptResult,
-	type WaitAnyResult,
-	type WaitTargetState,
+	type StatusEvent,
+	type StatusResult,
+	type StopResult,
 } from "./contract.ts";
 import { sideAgentsPlugin } from "./plugin.ts";
 import { Switches } from "./switches.ts";
@@ -109,8 +118,117 @@ const inKindOrder = (names: readonly string[]) => KNOWN_SWITCHES.filter((name) =
 
 const START_SCRIPT_FAST_WAIT_MS = 5_000;
 const HINT_TTL_MS = 30_000;
-const DEFAULT_WAIT_STATES: readonly WaitTargetState[] = ["idle", "failed", "stopped", "archived"];
-const DEFAULT_WAIT_TIMEOUT_MS = 120_000;
+const STATUS_INSPECT_TIMEOUT_MS = 5_000;
+const DEFAULT_STATUS_ENTRIES = 3;
+const MAX_ERROR_TAIL_CHARS = 1_000;
+
+/** Run `fn` with a bounded timeout joined to `parent` so worker inspection/delivery never stalls indefinitely. */
+async function withTimeout<T>(
+	host: { root<R>(fn: (ctx: Ctx<PiRoamPrincipal>) => Promise<R>, context?: Context): Promise<R> },
+	parent: Ctx<PiRoamPrincipal>,
+	ms: number,
+	fn: (ctx: Ctx<PiRoamPrincipal>) => Promise<T>,
+): Promise<T> {
+	const scope = withCancel(parent);
+	const timer = setTimeout(() => scope.cancel(), ms);
+	try {
+		return await host.root(fn, scope.context);
+	} finally {
+		clearTimeout(timer);
+		scope.cancel();
+	}
+}
+
+/** Verify on the server that `thing` is still the nearest non-hidden `SideAgentToolsKind` in effect at `session`. */
+async function ensureNearestInEffect(
+	session: SessionId,
+	thing: SideAgentToolsId,
+	root: Ctx<PiRoamPrincipal>,
+): Promise<void> {
+	const list = await root.get(ThingsList, { workspace: session, kind: SideAgentToolsKind.name, from: "" });
+	try {
+		const watched = await list.list.watch(root);
+		const rows = watched.value.rows;
+		await watched.stop();
+		const nearest = rows.findLast((row) => !row.hidden);
+		const nearestId = nearest === undefined ? undefined : idOf(SideAgentToolsKind, nearest);
+		if (nearestId !== thing) {
+			throw forbidden("side-agents: these side-agent tools are no longer in effect here");
+		}
+	} finally {
+		list.release();
+	}
+}
+
+/** Resolve a target (`session` UUID or `agentId` slug) strictly within the calling session's direct children. */
+async function resolveDirectChild(
+	callerSession: SessionId,
+	target: string,
+	root: Ctx<PiRoamPrincipal>,
+): Promise<SideAgentRecord> {
+	const allRecords = await readAllRecords(root);
+	const children = allRecords.filter((rec) => rec.parentSession === callerSession);
+
+	const bySession = children.find((rec) => rec.session === target);
+	if (bySession !== undefined) return bySession;
+
+	const byAgentId = children.filter((rec) => rec.agentId === target);
+	if (byAgentId.length === 1) return byAgentId[0]!;
+	if (byAgentId.length > 1) {
+		const ids = byAgentId.map((rec) => rec.session).join(", ");
+		throw invalid(
+			"args",
+			`side-agents: ambiguous target "${target}" matches multiple children (${ids}); pass the session ID`,
+		);
+	}
+
+	throw forbidden(`side-agents: "${target}" is not a direct child side agent spawned by this session`);
+}
+
+/** Resolve a target for `send` or `status`: either `"parent"` (caller's direct parent) or a direct child. */
+async function resolveSendOrStatusTarget(
+	callerSession: SessionId,
+	target: string,
+	root: Ctx<PiRoamPrincipal>,
+): Promise<{ readonly session: SessionId; readonly record: SideAgentRecord | null; readonly isParent: boolean }> {
+	if (target === "parent") {
+		const selfRec = await readOneRecord(callerSession, root);
+		if (selfRec === null || selfRec.parentSession === null) {
+			throw forbidden("side-agents: this session has no parent session");
+		}
+		const parentRec = await readOneRecord(selfRec.parentSession, root);
+		return { session: selfRec.parentSession, record: parentRec, isParent: true };
+	}
+	const child = await resolveDirectChild(callerSession, target, root);
+	return { session: child.session, record: child, isParent: false };
+}
+
+/** Format a compact, bounded auto-report envelope delivered to a side agent's parent session. */
+function formatRunEndReport(record: SideAgentRecord, report: RunEndReport): string {
+	const outcome = report.kind === "answered" ? "answered" : report.reason === "aborted" ? "stopped" : "failed";
+	const header = `[side-agent ${record.agentId} · ${outcome} · branch ${record.branch} · session ${record.session}]`;
+
+	if (report.kind === "answered") {
+		const body = report.text?.trim();
+		return `${header}\n\n${body && body.length > 0 ? body : "(no text response)"}`;
+	}
+
+	const reasonText = `${report.reason ?? "unknown"}${report.detail ? `: ${report.detail}` : ""}`;
+	const lines: string[] = [header, "", `Run ended without an answer (${reasonText}).`];
+
+	if (report.events && report.events.length > 0) {
+		lines.push("", "Recent entries:");
+		let used = 0;
+		for (const ev of report.events) {
+			const line = `- [${ev.kind}] ${ev.summary}`;
+			if (used + line.length > MAX_ERROR_TAIL_CHARS) break;
+			lines.push(line);
+			used += line.length;
+		}
+	}
+
+	return lines.join("\n");
+}
 
 /** Chord SQLite table of tracked side-agent sessions. */
 const AgentsTable = sideAgentsPlugin.table("agents", {
@@ -468,7 +586,7 @@ export default defineFacet((host, self) => {
 		await store.removeAgent({ session }, ctx);
 	});
 
-	// 3) AgentTools thing (`pasky.side-agents.tools`) with brokered `start`, `list`, `waitAny`, and `archive`.
+	// 3) AgentTools thing (`pasky.side-agents.tools`) with brokered `start`, `send`, `status`, `stop`, `list`, and `archive`.
 	thingServer(host, SideAgentToolsKind, {
 		values: [Switches],
 		implement: ({ thing, caller, self: own }) => {
@@ -504,6 +622,7 @@ export default defineFacet((host, self) => {
 					const parentSession = ensureAgentCaller();
 					ensureSwitchOn("start");
 					return runtime.value.host.root(async (root) => {
+						await ensureNearestInEffect(parentSession, thing, root);
 						const parentWs = await readLiveWorkspace(parentSession, root);
 						if (parentWs === null) throw forbidden("side-agents: calling session is not live");
 						const parentWorkspace = parentWs.parent ?? PI_WORKSPACE;
@@ -543,149 +662,279 @@ export default defineFacet((host, self) => {
 						const parentBranch = depth >= 2 ? (parentRecord?.branch ?? repo.currentBranch) : "";
 						const chosenModel = model ?? parentAgent.model ?? undefined;
 
-						return withRepoLock(`${machine}:${repo.mainRepoRoot}`, async () => {
-							const allRecords = await readAllRecords(root);
-							const existingIds = new Set(
-								allRecords.filter((r) => r.repoRoot === repo.mainRepoRoot).map((r) => r.agentId.toLowerCase()),
-							);
-							const protectedPaths = protectedParentPaths(allRecords);
+						// Hold the repo lock only while allocating the slot, creating the workspace, writing the lock, and storing the record
+						// so parallel `start` calls run `.pi/side-agent-start.sh` concurrently.
+						const { childSession, record, allocWarnings } = await withRepoLock(
+							`${machine}:${repo.mainRepoRoot}`,
+							async () => {
+								const allRecords = await readAllRecords(root);
+								const existingIds = new Set(
+									allRecords
+										.filter((r) => r.repoRoot === repo.mainRepoRoot)
+										.map((r) => r.agentId.toLowerCase()),
+								);
+								const protectedPaths = protectedParentPaths(allRecords);
 
-							const allocated = await allocateWorktree(
-								machineHost.env,
-								{
-									repo,
-									hint: branchHint,
-									existingAgentIds: existingIds,
-									protectedWorktreePaths: protectedPaths,
-									session: "" as SessionId,
+								const allocated = await allocateWorktree(
+									machineHost.env,
+									{
+										repo,
+										hint: branchHint,
+										existingAgentIds: existingIds,
+										protectedWorktreePaths: protectedPaths,
+										session: "" as SessionId,
+										parentSession,
+										parentAgentId: parentRecord?.agentId ?? null,
+										depth,
+										parentBranch,
+									},
+									root,
+								);
+
+								// Create the child session workspace inside `parentWorkspace` pointed directly at the worktree.
+								let createdSession: SessionId;
+								const parentPlace = await root.get(Workspace, { workspace: parentWorkspace });
+								try {
+									const makeTick = withTicks(parentPlace, "make");
+									if (makeTick === undefined) {
+										throw forbidden("side-agents: server cannot create session in parent workspace");
+									}
+									const made = await makeTick.makeWorkspace(
+										{
+											kind: SessionWorkspace.name,
+											name: allocated.agentId,
+											input: {
+												location: {
+													kind: "folder",
+													location: { machine, folder: allocated.worktreePath },
+												},
+												...(chosenModel !== undefined ? { model: chosenModel } : {}),
+											},
+										},
+										root,
+									);
+									createdSession = sessionOf(made.workspace);
+								} catch (error) {
+									await releaseWorktreeLock(machineHost.env, allocated.worktreePath, "" as SessionId, root);
+									throw error;
+								} finally {
+									parentPlace.release();
+								}
+
+								const now = Date.now() as EpochMs;
+								const createdRecord: SideAgentRecord = {
+									session: createdSession,
+									agentId: allocated.agentId,
 									parentSession,
 									parentAgentId: parentRecord?.agentId ?? null,
 									depth,
-									parentBranch,
-								},
-								root,
-							);
+									workspace: parentWorkspace,
+									machine,
+									repoRoot: allocated.mainRepoRoot,
+									parentRepo: allocated.parentRepo,
+									parentBranch: allocated.parentBranch,
+									worktreePath: allocated.worktreePath,
+									branch: allocated.branch,
+									archived: false,
+									createdAt: now,
+								};
 
-							// Create the child session workspace inside `parentWorkspace` pointed directly at the worktree.
-							let childSession: SessionId;
-							const parentPlace = await root.get(Workspace, { workspace: parentWorkspace });
-							try {
-								const makeTick = withTicks(parentPlace, "make");
-								if (makeTick === undefined) {
-									throw forbidden("side-agents: server cannot create session in parent workspace");
-								}
-								const made = await makeTick.makeWorkspace(
+								// Stamp the real session id into `.pi/active.lock` and persist record before releasing repo lock.
+								await writeActiveLock(
+									machineHost.env,
+									allocated.worktreePath,
 									{
-										kind: SessionWorkspace.name,
-										name: allocated.agentId,
-										input: {
-											location: {
-												kind: "folder",
-												location: { machine, folder: allocated.worktreePath },
-											},
-											...(chosenModel !== undefined ? { model: chosenModel } : {}),
-										},
+										agentId: createdRecord.agentId,
+										session: createdSession,
+										parentSession,
+										parentAgentId: createdRecord.parentAgentId,
+										depth,
+										branch: createdRecord.branch,
+										repoRoot: createdRecord.repoRoot,
+										parentRepo: createdRecord.parentRepo,
+										parentBranch: createdRecord.parentBranch,
+										startedAt: new Date(now).toISOString(),
 									},
 									root,
 								);
-								childSession = sessionOf(made.workspace);
-							} catch (error) {
-								await releaseWorktreeLock(machineHost.env, allocated.worktreePath, "" as SessionId, root);
-								throw error;
-							} finally {
-								parentPlace.release();
-							}
+								const store = await root.get(SideAgentStore, {});
+								await store.putAgent({ record: createdRecord }, root);
 
-							const now = Date.now() as EpochMs;
-							const record: SideAgentRecord = {
-								session: childSession,
-								agentId: allocated.agentId,
-								parentSession,
-								parentAgentId: parentRecord?.agentId ?? null,
-								depth,
-								workspace: parentWorkspace,
-								machine,
-								repoRoot: allocated.mainRepoRoot,
-								parentRepo: allocated.parentRepo,
-								parentBranch: allocated.parentBranch,
-								worktreePath: allocated.worktreePath,
-								branch: allocated.branch,
-								archived: false,
-								createdAt: now,
-							};
+								return {
+									childSession: createdSession,
+									record: createdRecord,
+									allocWarnings: allocated.warnings,
+								};
+							},
+						);
 
-							// Stamp the real session id into `.pi/active.lock` and persist record before running start script.
-							await writeActiveLock(
-								machineHost.env,
-								allocated.worktreePath,
-								{
-									agentId: record.agentId,
-									session: childSession,
-									parentSession,
-									parentAgentId: record.parentAgentId,
-									depth,
-									branch: record.branch,
-									repoRoot: record.repoRoot,
-									parentRepo: record.parentRepo,
-									parentBranch: record.parentBranch,
-									startedAt: new Date(now).toISOString(),
-								},
-								root,
-							);
-							const store = await root.get(SideAgentStore, {});
-							await store.putAgent({ record }, root);
+						// Ensure the child's agent-to-agent inbox is open for compatibility with peer A2A workflows.
+						try {
+							await setSessionInbox(childSession, "open", root);
+						} catch (error) {
+							reportError("side-agents: failed to open child a2a inbox", error, root);
+						}
 
-							// Ensure the child's agent-to-agent inbox is open so parent <-> child can use `pi.agent-to-agent`.
-							try {
-								await setSessionInbox(childSession, "open", root);
-							} catch (error) {
-								reportError("side-agents: failed to open child a2a inbox", error, root);
-							}
-
-							// Run `.pi/side-agent-start.sh` before kicking off the child LLM.
-							const startScript = await runStartScript(
-								machineHost.env,
-								{
-									mainRepoRoot: record.repoRoot,
-									parentRepo: record.parentRepo,
-									parentBranch: record.parentBranch,
-									worktreePath: record.worktreePath,
-									agentId: record.agentId,
-									depth,
-								},
-								root,
-							);
-							const warnings = [...allocated.warnings];
-							if (!startScript.ok) {
-								warnings.push(startScript.error ?? ".pi/side-agent-start.sh failed");
-							}
-
-							// Deliver kickoff prompt to child session as an agent message from the parent session.
-							const control = await root.get(SessionControl, { session: childSession });
-							try {
-								await control.send(
-									{
-										text: description,
-										requestId: `side-agent-kickoff:${childSession}:${uuidv7()}`,
-										author: { kind: "agent", session: parentSession, name: parentWs.name },
-										whenBusy: "followUp",
-									},
-									root,
-								);
-							} finally {
-								control.release();
-							}
-
-							return {
-								session: childSession,
+						// Run `.pi/side-agent-start.sh` before kicking off the child LLM.
+						const startScript = await runStartScript(
+							machineHost.env,
+							{
+								mainRepoRoot: record.repoRoot,
+								parentRepo: record.parentRepo,
+								parentBranch: record.parentBranch,
+								worktreePath: record.worktreePath,
 								agentId: record.agentId,
 								depth,
-								worktreePath: record.worktreePath,
-								branch: record.branch,
-								parentBranch: record.parentBranch,
-								warnings,
+							},
+							root,
+						);
+						const warnings = [...allocWarnings];
+						if (!startScript.ok) {
+							warnings.push(startScript.error ?? ".pi/side-agent-start.sh failed");
+						}
+
+						// Deliver kickoff prompt to child session as an agent message from the parent session.
+						const control = await root.get(SessionControl, { session: childSession });
+						try {
+							await control.send(
+								{
+									text: description,
+									requestId: `side-agent-kickoff:${childSession}:${uuidv7()}`,
+									author: { kind: "agent", session: parentSession, name: parentWs.name },
+									whenBusy: "followUp",
+								},
+								root,
+							);
+						} finally {
+							control.release();
+						}
+
+						return {
+							session: childSession,
+							agentId: record.agentId,
+							depth,
+							worktreePath: record.worktreePath,
+							branch: record.branch,
+							parentBranch: record.parentBranch,
+							warnings,
+						};
+					}, ctx);
+				},
+
+				send: async ({ target, message, steer }, ctx): Promise<SendResult> => {
+					const callerSession = ensureAgentCaller();
+					ensureSwitchOn("send");
+					return runtime.value.host.root(async (root) => {
+						await ensureNearestInEffect(callerSession, thing, root);
+						const callerWs = await readLiveWorkspace(callerSession, root);
+						if (callerWs === null) throw forbidden("side-agents: calling session is not live");
+
+						const resolved = await resolveSendOrStatusTarget(callerSession, target, root);
+						const targetWs = await readLiveWorkspace(resolved.session, root);
+						if (targetWs === null) {
+							throw invalid("args", `side-agents: target session "${target}" is archived or no longer live`);
+						}
+
+						const control = await root.get(SessionControl, { session: resolved.session });
+						try {
+							await control.send(
+								{
+									text: message,
+									requestId: `side-agent-send:${callerSession}:${uuidv7()}`,
+									author: { kind: "agent", session: callerSession, name: callerWs.name },
+									whenBusy: steer === false ? "followUp" : "steer",
+								},
+								root,
+							);
+						} finally {
+							control.release();
+						}
+
+						return {
+							session: resolved.session,
+							agentId: resolved.record?.agentId ?? null,
+							sent: true,
+						};
+					}, ctx);
+				},
+
+				status: async ({ target, entries }, ctx): Promise<StatusResult> => {
+					const callerSession = ensureAgentCaller();
+					ensureSwitchOn("status");
+					return runtime.value.host.root(async (root) => {
+						await ensureNearestInEffect(callerSession, thing, root);
+						const resolved = await resolveSendOrStatusTarget(callerSession, target, root);
+						const live = await readLiveWorkspace(resolved.session, root);
+
+						const base = {
+							session: resolved.session,
+							agentId: resolved.record?.agentId ?? null,
+							name: live?.name ?? resolved.record?.agentId ?? resolved.session,
+							branch: resolved.record?.branch ?? null,
+							worktreePath: resolved.record?.worktreePath ?? null,
+						};
+
+						if (live === null || resolved.record?.archived) {
+							return {
+								...base,
+								state: "archived" as const,
+								archived: true,
+								events: [],
 							};
-						});
+						}
+
+						const summaryState: SideAgentRunState = live.summary?.run ?? "idle";
+						try {
+							const tail = await withTimeout(
+								runtime.value.host,
+								root,
+								STATUS_INSPECT_TIMEOUT_MS,
+								async (bounded) => {
+									const inspect = await bounded.get(SideAgentInspect, { session: resolved.session });
+									try {
+										return await inspect.tail({ entries: entries ?? DEFAULT_STATUS_ENTRIES }, bounded);
+									} finally {
+										inspect.release();
+									}
+								},
+							);
+							const state: SideAgentRunState = tail.state === "busy" ? "busy" : summaryState;
+							return {
+								...base,
+								state,
+								archived: false,
+								...(tail.turns !== undefined ? { turns: tail.turns } : {}),
+								events: tail.events as StatusEvent[],
+							};
+						} catch {
+							return {
+								...base,
+								state: summaryState,
+								archived: false,
+								events: [],
+								workerUnavailable: true,
+							};
+						}
+					}, ctx);
+				},
+
+				stop: async ({ target }, ctx): Promise<StopResult> => {
+					const callerSession = ensureAgentCaller();
+					ensureSwitchOn("stop");
+					return runtime.value.host.root(async (root) => {
+						await ensureNearestInEffect(callerSession, thing, root);
+						const child = await resolveDirectChild(callerSession, target, root);
+						const live = await readLiveWorkspace(child.session, root);
+						if (live === null) {
+							return { session: child.session, agentId: child.agentId, stopped: false };
+						}
+						const control = await root.get(SessionControl, { session: child.session });
+						try {
+							const res = await control.stop({}, root);
+							return { session: child.session, agentId: child.agentId, stopped: res.stopped };
+						} finally {
+							control.release();
+						}
 					}, ctx);
 				},
 
@@ -693,6 +942,7 @@ export default defineFacet((host, self) => {
 					const callerSession = ensureAgentCaller();
 					ensureSwitchOn("list");
 					return runtime.value.host.root(async (root) => {
+						await ensureNearestInEffect(callerSession, thing, root);
 						const allRecords = await readAllRecords(root);
 						const selfRec = allRecords.find((r) => r.session === callerSession) ?? null;
 
@@ -726,6 +976,7 @@ export default defineFacet((host, self) => {
 					const callerSession = ensureAgentCaller();
 					ensureSwitchOn("archive");
 					return runtime.value.host.root(async (root) => {
+						await ensureNearestInEffect(callerSession, thing, root);
 						const archived: SessionId[] = [];
 						const refused: { session: SessionId; reason: string }[] = [];
 						for (const session of new Set(sessions)) {
@@ -738,7 +989,7 @@ export default defineFacet((host, self) => {
 							const live = await readLiveWorkspace(session, root);
 							if (live === null) {
 								archived.push(session);
-							} else if (live.summary?.run === "busy") {
+							} else if (live.summary?.run === "busy" || (live.summary?.busy ?? 0) > 0) {
 								refused.push({ session, reason: "still busy: stop it or wait for it first" });
 							} else if (live.parent === null) {
 								refused.push({ session, reason: "has no parent place to archive it in" });
@@ -753,128 +1004,6 @@ export default defineFacet((host, self) => {
 							}
 						}
 						return { archived, refused };
-					}, ctx);
-				},
-
-				waitAny: async ({ sessions, states, timeoutMs }, ctx): Promise<WaitAnyResult> => {
-					ensureAgentCaller();
-					ensureSwitchOn("wait_any");
-					if (sessions.length === 0) {
-						throw invalid("args", "side-agents: `sessions` must name at least one side-agent session");
-					}
-					const wanted = new Set<WaitTargetState>(states && states.length > 0 ? states : DEFAULT_WAIT_STATES);
-					const limitMs = timeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS;
-
-					return runtime.value.host.root(async (root) => {
-						const allRecords = await readAllRecords(root);
-						const byId = new Map(allRecords.map((r) => [r.session, r]));
-						const targets: SideAgentRecord[] = [];
-						for (const id of sessions) {
-							const rec = byId.get(id);
-							if (rec === undefined) {
-								throw invalid("args", `side-agents: unknown side-agent session ${id}`);
-							}
-							targets.push(rec);
-						}
-
-						const readSnapshot = async (): Promise<SideAgentInfo[]> =>
-							Promise.all(targets.map((rec) => enrichRecord(rec, root)));
-
-						const initial = await readSnapshot();
-						const initialMatched = initial.filter((info) => wanted.has(info.state as WaitTargetState));
-						if (initialMatched.length > 0) {
-							return { timedOut: false, matched: initialMatched, states: initial };
-						}
-
-						// Reactively watch each target's Workspace.activity + WorkspaceKindOf until one enters `wanted` or times out.
-						const scope = withCancel(root);
-						const stops: (() => Promise<unknown>)[] = [];
-						const refs: { release(): void }[] = [];
-
-						try {
-							const result = await new Promise<WaitAnyResult>((resolve, reject) => {
-								let settled = false;
-								const finish = (value: WaitAnyResult) => {
-									if (settled) return;
-									settled = true;
-									clearTimeout(timer);
-									resolve(value);
-								};
-								const fail = (error: unknown) => {
-									if (settled) return;
-									settled = true;
-									clearTimeout(timer);
-									reject(error);
-								};
-
-								const checkNow = async () => {
-									if (settled) return;
-									try {
-										const snap = await readSnapshot();
-										const matched = snap.filter((info) => wanted.has(info.state as WaitTargetState));
-										if (matched.length > 0) finish({ timedOut: false, matched, states: snap });
-									} catch (error) {
-										fail(error);
-									}
-								};
-
-								const timer = setTimeout(() => {
-									void readSnapshot().then(
-										(snap) => finish({ timedOut: true, matched: [], states: snap }),
-										fail,
-									);
-								}, limitMs);
-
-								if (root.abortSignal) {
-									if (root.abortSignal.aborted) {
-										fail(root.abortSignal.reason ?? new Error("Aborted"));
-										return;
-									}
-									root.abortSignal.addEventListener(
-										"abort",
-										() => fail(root.abortSignal?.reason ?? new Error("Aborted")),
-										{ once: true },
-									);
-								}
-
-								void (async () => {
-									try {
-										for (const rec of targets) {
-											const kindRef = await root.get(WorkspaceKindOf, { workspace: rec.session });
-											refs.push(kindRef);
-											const kindWatch = await kindRef.kind.watch(scope.context);
-											stops.push(() => kindWatch.stop());
-											kindWatch.start(async () => {
-												void checkNow();
-											});
-
-											try {
-												const wsRef = await root.get(Workspace, { workspace: rec.session });
-												refs.push(wsRef);
-												const present = withTicks(wsRef, "present");
-												if (present !== undefined) {
-													const actWatch = await present.activity.watch(scope.context);
-													stops.push(() => actWatch.stop());
-													actWatch.start(async () => {
-														void checkNow();
-													});
-												}
-											} catch (error) {
-												if (!isChordError(error, "forbidden")) throw error;
-											}
-										}
-										await checkNow();
-									} catch (error) {
-										fail(error);
-									}
-								})();
-							});
-							return result;
-						} finally {
-							scope.cancel();
-							await Promise.allSettled(stops.map((stop) => stop()));
-							for (const ref of refs) ref.release();
-						}
 					}, ctx);
 				},
 			};
@@ -1152,6 +1281,47 @@ export default defineFacet((host, self) => {
 							},
 						);
 					});
+				},
+
+				reportRunEnd: async (report, ctx): Promise<{ delivered: boolean }> => {
+					return runtime.value.host.root(async (root) => {
+						const record = await readOneRecord(session, root);
+						if (record === null || record.parentSession === null) {
+							return { delivered: false };
+						}
+						const parentWs = await readLiveWorkspace(record.parentSession, root);
+						if (parentWs === null) {
+							return { delivered: false };
+						}
+
+						const text = formatRunEndReport(record, report);
+						try {
+							await withTimeout(runtime.value.host, root, 15_000, async (bounded) => {
+								const control = await bounded.get(SessionControl, { session: record.parentSession! });
+								try {
+									await control.send(
+										{
+											text,
+											requestId: `side-agent-report:${record.session}:${report.taskId}`,
+											author: { kind: "plugin", plugin: sideAgentsPlugin.name, name: "side-agents" },
+											whenBusy: "steer",
+										},
+										bounded,
+									);
+								} finally {
+									control.release();
+								}
+							});
+							return { delivered: true };
+						} catch (error) {
+							reportError(
+								`side-agents: failed to deliver run-end report from ${session} to ${record.parentSession}`,
+								error,
+								root,
+							);
+							return { delivered: false };
+						}
+					}, ctx);
 				},
 			};
 		},

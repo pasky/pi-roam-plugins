@@ -1,27 +1,35 @@
 // Worker facet for pasky.side-agents:
-// - Registers ONE `thingHarness` for `SideAgentToolsKind` (`pasky__side_agents__tools`: `start`, `list`, `wait_any`, `archive`)
-//   alongside `switchesTools` (`make`, `config`, `switch`), reusing `pi.agent-to-agent` for `send`, `answer`, and `stop`.
+// - Registers ONE `thingHarness` for `SideAgentToolsKind` (`pasky__side_agents__tools`: `start`, `send`, `status`,
+//   `stop`, `list`, `archive`) alongside `switchesTools` (`make`, `config`, `switch`).
+// - Serves server-only `SideAgentInspect` on each session's worker for bounded transcript-tail inspection (`status`).
+// - Hooks `GenerationTask.onRunEnd` on child side agents' main conversations to automatically deliver final answers,
+//   errors, and stops back to their parent session via `SideAgentWorker.reportRunEnd`.
 // - Resolves optional `mode` parameter on `start` directly from the nearest held `pasky.modes.modes` configuration thing
 //   (soft integration: no hard plugin dependency required).
 // - Contributes a prompt-cache-safe `<side_agent>` prompt section containing ONLY immutable birth facts for side-agent
-//   sessions (branch, worktree, parentRepo/parentBranch, finish workflow, and parent session ID for `a2a` reporting).
+//   sessions (branch, worktree, parentRepo/parentBranch, finish workflow, and parent session ID).
 // - Auto-provisions worktrees inside `ready()` for brand-new sessions started from "What do you want to do?" with the
 //   Side agent toggle ON (fail-fast bounded, never retried on error), and awaits slow `.pi/side-agent-start.sh` scripts
 //   in `beforeRequest` (avoiding READY_MS cap).
 
 import {
+	AssistantEntry,
 	agentTool,
+	allow,
 	arr,
 	BACKGROUND_CONTEXT,
+	bool,
 	type Context,
 	type Ctx,
+	constant,
 	contribute,
 	defineFacet,
+	deny,
 	described,
+	epochOf,
 	forbidden,
 	idOf,
 	int,
-	type NativeWatchable,
 	obj,
 	opt,
 	type PiRoamPrincipal,
@@ -35,13 +43,16 @@ import {
 	withAbortSignal,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
-import { MANAGE, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import { conversationId, inputAuthor, MANAGE, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import {
 	chord,
 	defineExtension,
 	GenerationTask,
 	hook,
+	LiveDoc,
 	type PromptSection,
+	type RunEnd,
+	type RunEndApi,
 	WorkerRuntime,
 } from "@earendil-works/pi-roam/v1/worker";
 import {
@@ -56,6 +67,7 @@ import {
 	HeldThings,
 	type Holding,
 	managedPart,
+	SessionHarness,
 	SessionSettings,
 	switchesTools,
 	thingHarness,
@@ -63,28 +75,122 @@ import {
 import {
 	ArchiveResult,
 	ListResult,
+	SendResult,
 	SIDE_AGENT_SWITCHES,
+	SideAgentInspect,
 	type SideAgentRecord,
 	type SideAgentToolsId,
 	SideAgentToolsKind,
 	SideAgentWorker,
 	StartResult,
-	WaitAnyResult,
-	WaitTargetState,
+	type StatusEvent,
+	StatusResult,
+	StopResult,
 } from "./contract.ts";
 import { sideAgentsPlugin } from "./plugin.ts";
 
 const SIDE_AGENTS_DESCRIPTION =
-	"Side agents: spawn isolated git-worktree child sessions in the same project, inspect parent/child tree, wait on children, and archive finished ones.";
+	"Side agents: own git worktree & session for long-running isolated work (vs subagents).";
 
 const SIDE_AGENTS_INSTRUCTIONS =
-	"Use `start` to launch a child session in its own git worktree and branch (`side-agent/<branchHint>`), `list` to inspect " +
-	"your parent/children tree (with session IDs), and `wait_any` to wait for children to become idle/failed/stopped, " +
-	"and `archive` to put away children you spawned once you are done with them. " +
-	"For messaging, reading answers, and stopping children, use `pi__agent_to_agent__messages` (`send`, `answer`, `stop`).";
+	"Use for long-running work isolated in its own git worktree and branch (e.g. standalone features, parallel edits) " +
+	"instead of hand-rolling worktrees for subagents. start and send answer at once and deliver the child's final answer, " +
+	"error, or stop back automatically — finish the script and end your turn; never poll. " +
+	"Use status for recent transcript entries, stop to interrupt, archive when done.";
 
 const MODES_KIND_NAME = "pasky.modes.modes";
 const AUTO_PROVISION_TIMEOUT_MS = 7_500;
+const DEFAULT_TAIL_ENTRIES = 3;
+const MAX_EVENT_CHARS = 500;
+const MAX_ERROR_EVENT_CHARS = 300;
+const MAX_TOTAL_TAIL_CHARS = 10_000;
+const SERVER_ONLY = deny("side-agents: inspect is server-only");
+
+function truncate(text: string, max: number): string {
+	const clean = text.trim();
+	if (clean.length <= max) return clean;
+	return `${clean.slice(0, Math.max(0, max - 1))}…`;
+}
+
+function compactArgs(args: unknown): string {
+	if (args === null || args === undefined) return "";
+	try {
+		return truncate(JSON.stringify(args), 160);
+	} catch {
+		return "{…}";
+	}
+}
+
+type RawEntry = Awaited<ReturnType<RunEndApi["entries"]>>["items"][number];
+
+/** Uniformly summarize any Durable entry without a hardcoded kind whitelist, skipping thinking & binary image blobs. */
+function summarizeEntry(entry: RawEntry, maxChars = MAX_EVENT_CHARS): StatusEvent {
+	let at: ReturnType<typeof epochOf> | undefined;
+	const parts: string[] = [];
+
+	if (Array.isArray(entry.model) && entry.model.length > 0) {
+		const author = inputAuthor(entry);
+		for (const msg of entry.model as readonly Record<string, unknown>[]) {
+			if (at === undefined && typeof msg.timestamp === "number") {
+				at = epochOf(msg.timestamp);
+			}
+			const role = typeof msg.role === "string" ? msg.role : "";
+			let prefix = "";
+			if (role === "toolResult") {
+				const toolName = typeof msg.toolName === "string" ? msg.toolName : "tool";
+				prefix = `${toolName}${msg.isError === true ? " [error]" : ""}: `;
+			} else if (role === "user" && author !== undefined) {
+				prefix = `[${author.kind}${author.name ? `: ${author.name}` : ""}] `;
+			}
+
+			const content = msg.content;
+			const msgParts: string[] = [];
+			if (typeof content === "string") {
+				if (content.trim() !== "") msgParts.push(content.trim());
+			} else if (Array.isArray(content)) {
+				for (const item of content as readonly Record<string, unknown>[]) {
+					if (item.type === "text" && typeof item.text === "string" && item.text.trim() !== "") {
+						msgParts.push(item.text.trim());
+					} else if (item.type === "toolCall" && typeof item.name === "string") {
+						msgParts.push(`${item.name}(${compactArgs(item.arguments)})`);
+					} else if (item.type === "image") {
+						msgParts.push("[image]");
+					}
+					// Skip thinking blocks.
+				}
+			}
+
+			if (msgParts.length > 0) {
+				parts.push(`${prefix}${msgParts.join(" | ")}`);
+			} else if (role === "assistant" && typeof msg.errorMessage === "string" && msg.errorMessage.trim() !== "") {
+				parts.push(`[error] ${msg.errorMessage.trim()}`);
+			}
+		}
+	} else if (entry.data !== undefined && entry.data !== null) {
+		try {
+			parts.push(JSON.stringify(entry.data));
+		} catch {
+			parts.push("(data)");
+		}
+	}
+
+	const summary = truncate(parts.join("\n") || "(empty)", maxChars);
+	return at !== undefined ? { at, kind: entry.kind, summary } : { kind: entry.kind, summary };
+}
+
+/** Bound total summary characters across events while preserving the newest events. */
+function boundEvents(events: StatusEvent[], maxTotalChars = MAX_TOTAL_TAIL_CHARS): StatusEvent[] {
+	const kept: StatusEvent[] = [];
+	let total = 0;
+	for (let i = events.length - 1; i >= 0; i--) {
+		const ev = events[i]!;
+		const size = ev.kind.length + ev.summary.length + 16;
+		if (kept.length > 0 && total + size > maxTotalChars) break;
+		kept.push(ev);
+		total += size;
+	}
+	return kept.reverse();
+}
 
 type Held = { readonly value: Holding | undefined | null };
 
@@ -138,7 +244,7 @@ function formatSideAgentSection(record: SideAgentRecord): string {
 			`- Parent session: ${record.parentSession}${record.parentAgentId ? ` (${record.parentAgentId})` : ""}`,
 		);
 		lines.push(
-			`When your task is complete, or if you are blocked and need guidance, report back to your parent session (${record.parentSession}) via \`pi__agent_to_agent__messages__send\`.`,
+			`Your final answer to a task from your parent session (${record.parentSession}) is automatically delivered back to your parent — put your full report there (this overrides the general <a2a> rule). If you finish work across multiple turns (e.g. after waiting on subagents or child side agents) or need to send a mid-run update, message your parent with \`pasky__side_agents__tools__send({ target: "parent", message })\`.`,
 		);
 	}
 	lines.push("");
@@ -172,10 +278,10 @@ function sideAgentTools(held: Held): readonly CodeModeTool[] {
 		defineTool({
 			name: agentTool(SideAgentToolsKind.name, "start"),
 			description:
-				"Spawns a new side-agent session in an isolated git worktree under the same project, branched from this session's current HEAD " +
-				"(branch `side-agent/<branchHint>`), runs `.pi/side-agent-start.sh` if present, and sends `description` as its kickoff task. " +
-				"Returns `{ session, agentId, depth, worktreePath, branch, parentBranch, warnings }`. " +
-				"Use `pi__agent_to_agent__messages` (`send`, `answer`, `stop`) with the returned `session` ID to interact with it.",
+				"Spawns a new side-agent session in an isolated git worktree branched from committed HEAD (branch `side-agent/<branchHint>`, " +
+				"fresh context without parent conversation history or uncommitted changes), runs `.pi/side-agent-start.sh` if present, and sends `description`. " +
+				"Answers as soon as kickoff is submitted; the child's final answer, error, or stop is delivered back to you automatically. " +
+				"Returns `{ session, agentId, depth, worktreePath, branch, parentBranch, warnings }`.",
 			parameters: obj({
 				description: described(str({ min: 1 }), "Kickoff task prompt sent verbatim to the new side agent."),
 				branchHint: described(
@@ -211,45 +317,73 @@ function sideAgentTools(held: Held): readonly CodeModeTool[] {
 			},
 		}),
 		defineTool({
+			name: agentTool(SideAgentToolsKind.name, "send"),
+			description:
+				'Sends a message to a direct child side agent (by `agentId` or `session` ID) or `"parent"` (when you are a child). ' +
+				"Steers a running turn by default (`steer: true`); pass `steer: false` to queue as a follow-up. " +
+				"When sent by a parent to its child, the child's final answer, error, or stop is delivered back automatically.",
+			parameters: obj({
+				target: described(str({ min: 1, max: 200 }), 'Direct child `agentId` or `session` ID, or `"parent"`.'),
+				message: described(str({ min: 1 }), "Message to send."),
+				steer: opt(described(bool(), "true (default): steer the run under way; false: queue as follow-up.")),
+			}),
+			structuredOutputSchema: SendResult,
+			scope: "main",
+			execute: async ({ target, message, steer }, _api, context) =>
+				answered(
+					await chord(
+						async (ctx) =>
+							(await using(held, ctx)).send({ target, message, ...(steer !== undefined ? { steer } : {}) }, ctx),
+						context,
+					),
+				),
+		}),
+		defineTool({
+			name: agentTool(SideAgentToolsKind.name, "status"),
+			description:
+				'Inspects a direct child side agent (by `agentId` or `session` ID) or `"parent"`: returns live state, branch/worktree, ' +
+				"and a bounded tail of the newest transcript entries (default 3) plus any currently running tool or retry. Never poll in a loop.",
+			parameters: obj({
+				target: described(str({ min: 1, max: 200 }), 'Direct child `agentId` or `session` ID, or `"parent"`.'),
+				entries: opt(
+					described(int({ min: 1, max: 50 }), "How many newest transcript entries to include (default 3)."),
+				),
+			}),
+			structuredOutputSchema: StatusResult,
+			scope: "main",
+			replay: "safe",
+			execute: async ({ target, entries }, _api, context) =>
+				answered(
+					await chord(
+						async (ctx) =>
+							(await using(held, ctx)).status({ target, ...(entries !== undefined ? { entries } : {}) }, ctx),
+						context,
+					),
+				),
+		}),
+		defineTool({
+			name: agentTool(SideAgentToolsKind.name, "stop"),
+			description:
+				"Aborts the running turn of a direct child side agent (by `agentId` or `session` ID). Returns `{ session, agentId, stopped }`.",
+			parameters: obj({
+				target: described(str({ min: 1, max: 200 }), "Direct child `agentId` or `session` ID."),
+			}),
+			structuredOutputSchema: StopResult,
+			scope: "main",
+			execute: async ({ target }, _api, context) =>
+				answered(await chord(async (ctx) => (await using(held, ctx)).stop({ target }, ctx), context)),
+		}),
+		defineTool({
 			name: agentTool(SideAgentToolsKind.name, "list"),
 			description:
 				"Lists side-agent sessions in this repository/project with live run state (`idle`, `busy`, `failed`, `stopped`, `archived`): " +
-				"`{ self, parent, children, all }`. Use each entry's `session` ID with `pi__agent_to_agent__messages`.",
+				"`{ self, parent, children, all }`.",
 			parameters: obj({}),
 			structuredOutputSchema: ListResult,
 			scope: "main",
 			replay: "safe",
 			execute: async (_args, _api, context) =>
 				answered(await chord(async (ctx) => (await using(held, ctx)).list({}, ctx), context)),
-		}),
-		defineTool({
-			name: agentTool(SideAgentToolsKind.name, "wait_any"),
-			description:
-				'Waits reactively until any of `sessions` enters one of `states` (default: `["idle", "failed", "stopped", "archived"]`) ' +
-				"or `timeoutMs` elapses (default: 120000 ms). Returns `{ timedOut, matched, states }`.",
-			parameters: obj({
-				sessions: described(arr(SessionId), "One or more side-agent session IDs to wait on."),
-				states: opt(described(arr(WaitTargetState), "States that satisfy the wait.")),
-				timeoutMs: opt(described(int({ min: 1_000, max: 600_000 }), "Timeout in milliseconds (default 120000).")),
-			}),
-			structuredOutputSchema: WaitAnyResult,
-			scope: "main",
-			replay: "safe",
-			execute: async ({ sessions, states, timeoutMs }, _api, context) =>
-				answered(
-					await chord(
-						async (ctx) =>
-							(await using(held, ctx)).waitAny(
-								{
-									sessions,
-									...(states !== undefined ? { states } : {}),
-									...(timeoutMs !== undefined ? { timeoutMs } : {}),
-								},
-								ctx,
-							),
-						context,
-					),
-				),
 		}),
 		defineTool({
 			name: agentTool(SideAgentToolsKind.name, "archive"),
@@ -268,7 +402,7 @@ function sideAgentTools(held: Held): readonly CodeModeTool[] {
 	];
 }
 
-/** Extract the switch name (`start`, `list`, `wait_any`, `archive`) from a fully qualified tool name. */
+/** Extract the switch name (`start`, `send`, `status`, `stop`, `list`, `archive`) from a fully qualified tool name. */
 function switchOf(toolName: string): string {
 	const idx = toolName.lastIndexOf("__");
 	return idx < 0 ? toolName : toolName.slice(idx + 2);
@@ -317,19 +451,92 @@ async function withBoundedTimeout<T>(parent: Context, ms: number, fn: (ctx: Cont
 }
 
 export default defineFacet((host) => {
+	// Server-only transcript-tail inspection remote for `status`.
+	host.serve(
+		SideAgentInspect,
+		(_params, _principal, _admitted, self) => {
+			const harness = self.registry(SessionHarness);
+			const settings = self.registry(SessionSettings);
+			return {
+				tail: async ({ entries }, ctx) => {
+					const opened = await until(harness, (value) => value !== undefined, ctx);
+					if (opened === undefined || opened.closing) {
+						throw forbidden("side-agents: target worker is closing");
+					}
+					const known = await until(settings, (value) => value !== undefined, ctx);
+					if (known === null || known === undefined || !known.known || known.ended) {
+						throw forbidden("side-agents: target session work has ended");
+					}
+					const convId = conversationId(known.main);
+					const conv = await opened.durable.conversation(convId, ctx);
+					if (conv === undefined) {
+						return { state: "idle" as const, events: [] };
+					}
+					const limit = Math.min(Math.max(entries ?? DEFAULT_TAIL_ENTRIES, 1), 50);
+					return conv.commit(async (tx) => {
+						const live = await tx.doc(LiveDoc, conv.id);
+						const page = await tx.scanEntries({ conversationId: conv.id, order: "descending" }, limit);
+						const items: StatusEvent[] = [...page.items].reverse().map((entry) => summarizeEntry(entry));
+
+						if (live?.tools) {
+							for (const slot of live.tools) {
+								if (slot.status === "done") continue;
+								const tailText = slot.output ? `: ${truncate(slot.output.slice(-MAX_EVENT_CHARS), 300)}` : "";
+								items.push({
+									kind: "running_tool",
+									summary: truncate(`${slot.name} (${slot.status})${tailText}`, MAX_EVENT_CHARS),
+								});
+							}
+						}
+						if (live?.nestedTools) {
+							for (const slot of live.nestedTools) {
+								if (slot.status === "done") continue;
+								const tailText = slot.output ? `: ${truncate(slot.output.slice(-MAX_EVENT_CHARS), 240)}` : "";
+								items.push({
+									kind: "running_tool",
+									summary: truncate(`${slot.name} (${slot.status})${tailText}`, MAX_EVENT_CHARS),
+								});
+							}
+						}
+						if (live?.generation?.retry) {
+							items.push({
+								kind: "retry",
+								summary: truncate(
+									`attempt ${live.generation.attempt}: ${live.generation.retry.error}`,
+									MAX_EVENT_CHARS,
+								),
+							});
+						}
+						if (live?.compactions && live.compactions.length > 0) {
+							const active = live.compactions.map((c) => `${c.trigger} (attempt ${c.attempt})`).join(", ");
+							items.push({ kind: "compaction", summary: truncate(active, MAX_EVENT_CHARS) });
+						}
+						if (live?.run === undefined && live?.runFailure !== undefined) {
+							const fail = live.runFailure;
+							items.push({
+								kind: "run_failure",
+								summary: truncate(`${fail.reason}${fail.detail ? `: ${fail.detail}` : ""}`, MAX_EVENT_CHARS),
+							});
+						}
+
+						return {
+							state: live?.run !== undefined ? ("busy" as const) : ("idle" as const),
+							...(live?.run !== undefined ? { turns: live.run.turns } : {}),
+							events: boundEvents(items),
+						};
+					}, ctx);
+				},
+			};
+		},
+		{
+			admit: (_params, principal) => constant(principal.kind === "server" ? allow({}) : SERVER_ONLY),
+		},
+	);
+
 	contribute(host, sideAgentsPlugin.id("worker"), (part) => {
 		const runtime = part.registry(WorkerRuntime);
 		const held = part.registry(HeldThings);
-		const settings = part.registry(SessionSettings) as NativeWatchable<
-			| {
-					readonly known: true;
-					readonly ended: boolean;
-					readonly location: { readonly machine: string; readonly folder: string } | null;
-			  }
-			| { readonly known: false; readonly ended: true }
-			| undefined
-			| null
-		>;
+		const settings = part.registry(SessionSettings);
 
 		/** Immutable birth record for this session once known (`null` for non-side-agent sessions). */
 		let cachedRecord: SideAgentRecord | null | undefined;
@@ -457,13 +664,96 @@ export default defineFacet((host) => {
 							}
 							return undefined;
 						},
+						onRunEnd: async (end: RunEnd, api: RunEndApi, context: Context) => {
+							try {
+								if (cachedRecord === undefined) {
+									await ensureProvisioned(context);
+								}
+								const record = cachedRecord;
+								if (record == null || record.parentSession === null) return;
+
+								// Only auto-report the side agent's main conversation (not subagents spawned inside it).
+								const current = settings.value;
+								if (current == null || !current.known) return;
+								if (api.conversationId !== conversationId(current.main)) return;
+
+								// Only auto-report runs started by the parent session (skips human-only chats in the child,
+								// while still reporting runs started by parent even if a person steered mid-run).
+								if (end.first === undefined) return;
+								const firstEntry = await api.entry(end.first, context);
+								if (firstEntry === undefined) return;
+								const author = inputAuthor(firstEntry);
+								if (author?.kind !== "agent" || author.session !== record.parentSession) return;
+
+								const session = runtime.value.session;
+								if (end.kind === "answered") {
+									const answerEntry = await api.entry(AssistantEntry, end.answer, context);
+									const message = answerEntry?.model?.[0];
+									const text =
+										message?.role === "assistant"
+											? message.content
+													.flatMap((block) => (block.type === "text" ? [block.text] : []))
+													.join("")
+											: "";
+									await chord(async (ctx) => {
+										const remote = await ctx.get(SideAgentWorker, { session });
+										try {
+											await remote.reportRunEnd(
+												{
+													taskId: String(end.taskId),
+													kind: "answered",
+													text,
+												},
+												ctx,
+											);
+										} finally {
+											remote.release();
+										}
+									}, context);
+								} else {
+									let events: StatusEvent[] | undefined;
+									if (end.last !== undefined) {
+										const page = await api.entries(
+											{ minEntryId: end.first, maxEntryId: end.last, order: "descending" },
+											DEFAULT_TAIL_ENTRIES,
+											undefined,
+											context,
+										);
+										events = [...page.items]
+											.reverse()
+											.map((entry) => summarizeEntry(entry, MAX_ERROR_EVENT_CHARS));
+									}
+									await chord(async (ctx) => {
+										const remote = await ctx.get(SideAgentWorker, { session });
+										try {
+											await remote.reportRunEnd(
+												{
+													taskId: String(end.taskId),
+													kind: "unanswered",
+													reason: end.reason,
+													...(end.detail !== undefined ? { detail: end.detail } : {}),
+													...(events && events.length > 0 ? { events } : {}),
+												},
+												ctx,
+											);
+										} finally {
+											remote.release();
+										}
+									}, context);
+								}
+							} catch (error) {
+								if (!context.abortSignal?.aborted) {
+									reportError("side-agents: onRunEnd auto-report failed", error, BACKGROUND_CONTEXT);
+								}
+							}
+						},
 					}),
 				],
 			}),
 		]);
 
 		// Single `thingHarness` registration for `SideAgentToolsKind` combining:
-		// 1) switched agent tools (`start`, `list`, `wait_any`, `archive`),
+		// 1) switched agent tools (`start`, `send`, `status`, `stop`, `list`, `archive`),
 		// 2) `managedPart` for `make`/`config`/`switch`,
 		// 3) `ready` hook for manual start-screen auto-provisioning.
 		const tools = sideAgentTools(held);

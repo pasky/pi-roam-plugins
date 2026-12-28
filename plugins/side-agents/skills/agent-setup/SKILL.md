@@ -281,4 +281,4 @@ Tell the user which files were created, updated, or skipped (including the backu
 - Toggle **Side agent** (`Cmd+S` / `Ctrl+S`) on *"What do you want to do?"* to start any new session in an isolated pooled worktree (remembered per project).
 - Review diffs directly in Pi Roam's **Changes** pane; once satisfied, say *"LGTM, merge"* to run `.pi/side-agent-finish.sh`.
 - **Archive** the session when done — `pasky.side-agents` releases `.pi/active.lock` automatically so the worktree slot returns to the pool (and **Restore** from Archive brings the branch back seamlessly).
-- Ask any session's agent to orchestrate parallel child side agents using `pasky__side_agents__tools` (`start`, `list`, `wait_any`, `archive`) + `pi__agent_to_agent__messages` (`send`, `answer`, `stop`).
+- Ask any session's agent to orchestrate parallel child side agents using `pasky__side_agents__tools` (`start`, `send`, `status`, `stop`, `list`, `archive`) — child replies, errors, and stops are delivered back automatically.
