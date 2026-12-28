@@ -6,3 +6,4 @@ node_modules/
 /config/plugins/
 /config/server/*/plugins/
 *~
+/scripts/demo-provider/
