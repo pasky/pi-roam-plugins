@@ -1,16 +1,18 @@
-// The page hold: holds what a session's screen needs before it can draw text (where the session sits, its main
-// conversation, that conversation's feed) for the sessions visited last. Pi Roam itself lets go of these 30 s after
-// leaving. The transcript keeps its loaded entries for as long as the feed is held, so it draws them on return. A held feed
-// stays live (its `view` is no followed member, so reading nothing here doesn't stop it), so a session that goes on
-// working in the background is let go of after a while, and held again once it is done.
+// The page hold: keeps what the screens of the sessions visited last hold, so a return finds it as a quick one does. Pi
+// Roam itself lets go of it 30 s after leaving. Always kept is what the text needs (where the session sits, its main
+// conversation, that conversation's feed: the transcript keeps its loaded entries as long as the feed is held); the rest
+// of the screen is what the page asked for while it showed (`screen-holds.ts`). A held feed stays live (its `view` is no
+// followed member, so reading nothing here doesn't stop it), so a session that goes on working in the background is let
+// go of after a while, and held again once it is done.
 
-import { type SessionId, sessionOf } from "@earendil-works/pi-roam/v1";
+import { type Contract, type SessionId, sessionOf } from "@earendil-works/pi-roam/v1";
 import { AgentConversation, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { useHeld, useLocate, useWorkspace } from "@earendil-works/pi-roam/v1/web";
+import { useHeld, useHost, useLocate, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import { useMainConversation } from "@earendil-works/pi-roam/v1/web/sessions";
-import { useEffect, useMemo, useState } from "react";
-import { visit } from "./recent.ts";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { KEEP, visit } from "./recent.ts";
+import { belongsTo, type ScreenHold, watchHolds } from "./screen-holds.ts";
 
 const NO_READ = [] as const;
 const ACTIVITY = ["activity"] as const;
@@ -30,6 +32,7 @@ export function KeepWarmHold() {
 	// The address may move before its answer does.
 	const visited = here?.workspace === workspace && here?.kind === SessionWorkspace.name ? here.workspace : undefined;
 	const [recent, setRecent] = useState<readonly SessionId[]>([]);
+	const screens = useScreens(workspace);
 	useEffect(() => {
 		if (visited !== undefined) setRecent((before) => visit(before, sessionOf(visited)));
 	}, [visited]);
@@ -38,22 +41,75 @@ export function KeepWarmHold() {
 			key={session}
 			session={session}
 			shown={session === visited}
+			screen={screens.get(session)}
 			onGone={() => setRecent((before) => before.filter((each) => each !== session))}
 		/>
 	));
 }
 
+type Screen = ReadonlyMap<string, ScreenHold>;
+const NO_SCREENS: ReadonlyMap<string, Screen> = new Map();
+/** More than a screen asks for, by far; past it, its tabs opened many things. */
+const MOST = 100;
+
+/** What each session's screen asked for while it was at the page's address (`at`), by session. */
+function useScreens(at: string | undefined): ReadonlyMap<string, Screen> {
+	const host = useHost();
+	const [screens, setScreens] = useState(NO_SCREENS);
+	const here = useRef(at);
+	useLayoutEffect(() => {
+		here.current = at;
+	}, [at]);
+	// A layout effect: the screens take their holds in effects, which run after.
+	useLayoutEffect(() => {
+		let noted: (readonly [string, ScreenHold])[] = [];
+		const end = watchHolds(host, (hold) => {
+			const session = here.current;
+			if (session === undefined || !belongsTo(session, hold)) return;
+			noted.push([session, hold]);
+			if (noted.length > 1) return;
+			queueMicrotask(() => {
+				const now = noted;
+				noted = [];
+				setScreens((before) => {
+					const after = new Map(before);
+					for (const [place, hold] of now) {
+						const screen = new Map(after.get(place));
+						if (screen.size < MOST || screen.has(hold.id)) screen.set(hold.id, hold);
+						// Last in order, so the places asked for longest ago go first.
+						after.delete(place);
+						after.set(place, screen);
+					}
+					for (const place of after.keys()) if (after.size > 2 * KEEP) after.delete(place);
+					return after;
+				});
+			});
+		});
+		return end;
+	}, [host]);
+	return screens;
+}
+
+/** Keeps one of a screen's references, drawing nothing. */
+function KeptHold({ hold }: { readonly hold: ScreenHold }) {
+	// Cast: the params and members are those the page itself held this contract with.
+	useHeld(hold.Type as Contract, hold.params as never, hold.follow as never);
+	return null;
+}
+
 /**
- * Holds `session`'s screen's first answers, drawing nothing; its feed not while it goes on working unseen (`shown`:
- * its screen shows). `onGone` once the viewer can't open it (archived).
+ * Holds `session`'s screen's first answers, drawing nothing; its feed and the rest of its `screen` not while it goes on
+ * working unseen (`shown`: its screen shows). `onGone` once the viewer can't open it (archived).
  */
 function KeptSession({
 	session,
 	shown,
+	screen,
 	onGone,
 }: {
 	readonly session: SessionId;
 	readonly shown: boolean;
+	readonly screen: Screen | undefined;
 	readonly onGone: () => void;
 }) {
 	const located = useLocate(useMemo(() => ({ kind: "workspace", workspace: session }), [session]));
@@ -77,5 +133,6 @@ function KeptSession({
 	useEffect(() => {
 		if (gone) onGone();
 	}, [gone]);
-	return null;
+	if (paused || gone || screen === undefined) return null;
+	return [...screen].map(([id, hold]) => <KeptHold hold={hold} key={id} />);
 }

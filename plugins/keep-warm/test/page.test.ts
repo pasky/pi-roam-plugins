@@ -108,11 +108,14 @@ it("draws a session's text on return before the server answers, long after Pi Ro
 		}`);
 		await browser.wait("window.took !== undefined");
 		console.log(`# back after ${Math.round(await browser.evaluate<number>("window.took"))} ms`);
+		// The whole screen, not its text alone: the composer is there before the server answers too.
+		if (!BASELINE) await browser.wait(`document.querySelector("[data-composer-field]") !== null`);
 		if (!BASELINE) assert.equal(await browser.evaluate(shows("Said meanwhile")), false, "the link was not cut");
 		await browser.evaluate("window.mend()");
 		await browser.wait(shows("Said meanwhile"));
 
-		if (BASELINE) return;
+		// What follows needs the shortened times.
+		if (BASELINE || REAL) return;
 		// One that goes on working unseen is let go of, and held again once it is done.
 		const says = (attention: "working" | "none") =>
 			store.setFacts(
