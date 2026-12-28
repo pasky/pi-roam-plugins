@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "pasky.keep-warm",
+	"title": "Keep warm",
+	"description": "Keeps the last 10 sessions you visited connected in the page, so switching back shows their text at once instead of loading it again.",
+	"version": "0.1.0",
+	"requires": ["pi.sessions", "pi.transcript"]
+}

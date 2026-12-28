@@ -61,6 +61,7 @@ And no, I didn't write the plugins by hand. I tell pi what bugs me and it fixes 
 - [**quote-react**](plugins/quote-react/README.md): select a passage, type your reaction, repeat. It all piles up as quotes in your next message.
 - [**keyboard-flow**](plugins/keyboard-flow/README.md): the prompt keeps focus, `PageUp` scrolls the chat anyway, and one shortcut toggles the terminal.
 - [**quick-project**](plugins/quick-project/README.md): `Cmd+K`, type a folder, and you have a project.
+- [**keep-warm**](plugins/keep-warm/README.md): your last 10 sessions stay connected, so switching back is instant.
 - [**auto-open-things**](plugins/auto-open-things/README.md): new widgets, boards and documents open beside the chat, even if you were elsewhere when they were made.
 - [**chip-copy**](plugins/chip-copy/README.md): right-click a file chip to copy its full path.
 
