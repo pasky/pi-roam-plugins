@@ -9,7 +9,7 @@ import { TEST_MODEL_PROVIDER } from "@earendil-works/pi-roam/v1/testing";
 /** What starts a scripted answer that finds the prompt cache cold. */
 export const COLD = "(cold)";
 
-/** The copy's directory (gitignored). */
+/** The copy's directory (gitignored). No leading dot: Pi Roam silently skips such a folder. */
 export const DEMO_PROVIDER = fileURLToPath(new URL("./demo-provider/", import.meta.url));
 
 /** Writes the copy. Fails when Pi Roam's provider changed so that a replacement no longer applies. */

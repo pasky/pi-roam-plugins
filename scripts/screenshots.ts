@@ -1,6 +1,10 @@
 // Takes the README's screenshots of the real app: this repository's plugins on a test server, with made-up projects
 // and sessions and a scripted model. Run with `npm run screenshots` (Node 26, a Chromium); writes `docs/*.png`.
 // `SHOTS=chips,mood` takes only those.
+//
+// To add one, copy a `shot(...)` and add its plugin to `PLUGINS`. Then look at the picture: a scene can pass and still
+// be cropped wrong. For a README card crop about 600 px of the `NARROW` window; wider is unreadable there. Subagents
+// run the script from its start, so spawn them with `tools: []`.
 
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
