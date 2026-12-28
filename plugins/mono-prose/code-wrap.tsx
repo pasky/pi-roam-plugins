@@ -14,12 +14,54 @@ const picked = new WeakMap<HTMLElement, boolean>();
 
 type LongBlock = { readonly block: HTMLElement; readonly slot: HTMLElement };
 
-/** Whether an unwrapped block has lines wider than the text column: it scrolls sideways, or grew past the column. */
+type Measure = { readonly text: string; readonly font: string; readonly width: number };
+const measured = new WeakMap<HTMLElement, Measure>();
+
+/** How wide `code`'s longest line is unwrapped, measured out of sight: whether the block itself is wrapped is no matter. */
+function lineWidth(code: HTMLElement): number {
+	const { font, letterSpacing, tabSize } = getComputedStyle(code);
+	const text = code.textContent ?? "";
+	const last = measured.get(code);
+	if (last?.text === text && last.font === font) return last.width;
+	const probe = document.createElement("div");
+	probe.style.cssText = "position: absolute; inline-size: max-content; white-space: pre;";
+	// In a shadow root, so the page's styles leave it alone.
+	const host = document.createElement("div");
+	host.setAttribute("aria-hidden", "true");
+	host.style.cssText =
+		"position: fixed; inset: 0 auto auto 0; inline-size: 0; block-size: 0; overflow: hidden; visibility: hidden;";
+	host.attachShadow({ mode: "open" }).append(probe);
+	Object.assign(probe.style, { font, letterSpacing, tabSize });
+	probe.textContent = text;
+	document.body.append(host);
+	const { width } = probe.getBoundingClientRect();
+	host.remove();
+	// Not kept while a font still loads: the text is in its fallback till then.
+	if (document.fonts.status === "loaded") measured.set(code, { text, font, width });
+	return width;
+}
+
+const px = (value: string) => Number.parseFloat(value) || 0;
+
+/**
+ * Whether a block's longest line, unwrapped, doesn't fit the text column. The room the toggle itself takes doesn't
+ * count, nor whether the block is wrapped: the answer depends on the text and the column alone.
+ */
 function isLong(block: HTMLElement): boolean {
-	const scroller = block.querySelector("pre")?.parentElement;
+	const pre = block.querySelector("pre");
+	const code = pre?.querySelector("code");
+	const scroller = pre?.parentElement;
 	const column = block.parentElement;
-	if (!scroller || column === null) return false;
-	return scroller.scrollWidth > scroller.clientWidth + 1 || block.offsetWidth > column.clientWidth + 1;
+	if (!pre || !code || !scroller || column === null) return false;
+	const inColumn = getComputedStyle(column);
+	const room = column.clientWidth - px(inColumn.paddingInlineStart) - px(inColumn.paddingInlineEnd);
+	// Hidden, such as in closed `<details>`: looked at again once its size changes.
+	if (room <= 0 || block.offsetWidth === 0) return false;
+	const inPre = getComputedStyle(pre);
+	const toggle = block.querySelector<HTMLElement>("[data-pasky-code-wrap-toggle]")?.offsetWidth ?? 0;
+	const around =
+		px(inPre.paddingInlineStart) + px(inPre.paddingInlineEnd) + block.offsetWidth - scroller.offsetWidth - toggle;
+	return lineWidth(code) + around > room + 1;
 }
 
 /** Reports the answers' code blocks with long lines, and where their toggle goes, as they come, change and go. */
@@ -40,10 +82,10 @@ function watchLongBlocks(report: (blocks: readonly LongBlock[]) => void): () => 
 		for (const block of pending) {
 			if (!block.isConnected) continue;
 			resizes.observe(block);
-			// A wrapped block stays long: unwrapping it to measure could move the transcript's scroll position.
-			const wrapped = block.dataset.paskyCodeWrap === "on";
+			// Its column too: a block grown to its text keeps its size as the column changes.
+			if (block.parentElement !== null) resizes.observe(block.parentElement);
 			const slot = block.querySelector<HTMLElement>("[data-copy-state]")?.parentElement;
-			const next = slot && (wrapped || isLong(block)) ? slot : undefined;
+			const next = slot && isLong(block) ? slot : undefined;
 			if (next === long.get(block)) continue;
 			if (next === undefined) long.delete(block);
 			else long.set(block, next);
@@ -65,7 +107,7 @@ function watchLongBlocks(report: (blocks: readonly LongBlock[]) => void): () => 
 
 	const resizes = new ResizeObserver((entries) => {
 		for (const { target } of entries) {
-			if (target.isConnected) pending.add(target as HTMLElement);
+			if (target.isConnected) queue(target);
 			else resizes.unobserve(target);
 		}
 		schedule();

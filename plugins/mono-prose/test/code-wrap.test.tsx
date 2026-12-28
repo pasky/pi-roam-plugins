@@ -19,10 +19,10 @@ function WrapByDefault() {
 	);
 }
 
-function Answer({ code }: { readonly code: readonly string[] }) {
+function Answer({ code, width = 500 }: { readonly code: readonly string[]; readonly width?: number }) {
 	return (
 		<div style={{ containerType: "inline-size", width: 1000 }}>
-			<div data-transcript-answer="final" style={{ width: 500, marginInline: "auto" }}>
+			<div data-transcript-answer="final" style={{ width, marginInline: "auto" }}>
 				<div data-transcript-markdown="">
 					<div>
 						{code.map((text, index) => (
@@ -92,4 +92,46 @@ it("follows the setting, and picks up a block whose lines grow long", async () =
 		assert.equal(toggleOf(blocks()[0])?.getAttribute("aria-pressed"), "true");
 		assert.equal(sideways(blocks()[0]!), 0);
 	});
+});
+
+it("offers the toggle by the text and the column alone, and keeps a pick from narrow to wide and back", async () => {
+	const page = await componentPage();
+	const line = ["word ".repeat(12).trim()];
+	const settled = () => new Promise((resolve) => setTimeout(resolve, 150));
+	page.render(<Answer code={line} width={300} />);
+	await waitFor(() => assert.ok(toggleOf(blocks()[0])));
+	const block = blocks()[0]!;
+	toggleOf(block)!.click();
+	await waitFor(() => assert.equal(sideways(block), 0));
+
+	page.render(<Answer code={line} width={900} />);
+	await waitFor(() => assert.equal(toggleOf(block), null));
+
+	page.render(<Answer code={line} width={300} />);
+	await waitFor(() => assert.equal(toggleOf(block)?.getAttribute("aria-pressed"), "true"));
+
+	// Around the width it just fits, coming from narrower or from wider answers the same.
+	const offered = async (width: number, from: number) => {
+		page.render(<Answer code={line} width={from} />);
+		await settled();
+		page.render(<Answer code={line} width={width} />);
+		await settled();
+		return toggleOf(block) !== null;
+	};
+	toggleOf(block)!.click();
+	const text = document.createRange();
+	text.selectNodeContents(block.querySelector("code")!);
+	await waitFor(() => assert.equal(toggleOf(block)?.getAttribute("aria-pressed"), "false"));
+	const pre = getComputedStyle(block.querySelector("pre")!);
+	const fits = Math.ceil(
+		text.getBoundingClientRect().width +
+			Number.parseFloat(pre.paddingInlineStart) +
+			Number.parseFloat(pre.paddingInlineEnd) -
+			toggleOf(block)!.offsetWidth,
+	);
+	for (const from of [300, 900]) {
+		assert.equal(await offered(fits + 2, from), false, `fits, from ${from}`);
+		assert.equal(sideways(block), 0);
+		assert.equal(await offered(fits - 4, from), true, `doesn't fit, from ${from}`);
+	}
 });
