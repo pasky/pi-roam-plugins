@@ -43,6 +43,7 @@ test("mono-prose.css covers light mode, explicit/system dark mode, wide blocks, 
 	assert.match(css, /content: "## "/);
 	assert.match(css, /:root\[data-pasky-mono-wide="on"\]/);
 	assert.match(css, /content-visibility: visible;/);
+	assert.match(css, /\[data-transcript-markdown\] > div > div > table/);
 	assert.match(css, /inline-size: max-content;/);
 	assert.match(css, /\[data-code-snippet\]/);
 });

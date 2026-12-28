@@ -206,13 +206,10 @@
  */
 :root[data-pasky-mono-wide="on"]
 	[data-row-key][data-seen]:has(
-		[data-transcript-answer] [data-transcript-markdown] > div > :is(div:has(> table), [data-code-snippet]),
-		[data-transcript-answer]
-			[data-transcript-markdown]
-			> div
-			> details
-			> div
-			> :is(div:has(> table), [data-code-snippet])
+		[data-transcript-answer] [data-transcript-markdown] > div > div > table,
+		[data-transcript-answer] [data-transcript-markdown] > div > [data-code-snippet],
+		[data-transcript-answer] [data-transcript-markdown] > div > details > div > div > table,
+		[data-transcript-answer] [data-transcript-markdown] > div > details > div > [data-code-snippet]
 	) {
 	content-visibility: visible;
 }
