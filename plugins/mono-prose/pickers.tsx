@@ -10,6 +10,7 @@ import {
 	type ColumnWidth,
 	type HeadingStyle,
 	MonoAntialiased,
+	MonoCodeWrap,
 	MonoColumnWidth,
 	MonoDarkCanvas,
 	MonoHeadingStyle,
@@ -105,6 +106,20 @@ export function MonoWideBlocksPicker(named: PreferenceControlProps) {
 	return (
 		<PreferenceChoice
 			data={{ "data-preference-choice": MonoWideBlocks.name }}
+			onPick={set}
+			options={TOGGLE_VALUES.map((mode) => ({ value: mode, label: t(mode) }))}
+			value={value}
+			{...named}
+		/>
+	);
+}
+
+export function MonoCodeWrapPicker(named: PreferenceControlProps) {
+	const [value, set] = usePreference(MonoCodeWrap);
+	const { t } = useMessages(messages);
+	return (
+		<PreferenceChoice
+			data={{ "data-preference-choice": MonoCodeWrap.name }}
 			onPick={set}
 			options={TOGGLE_VALUES.map((mode) => ({ value: mode, label: t(mode) }))}
 			value={value}

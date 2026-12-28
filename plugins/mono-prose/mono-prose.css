@@ -243,14 +243,14 @@
 	[data-transcript-answer]
 	[data-transcript-markdown]
 	> div
-	> :is(div:has(> table), [data-code-snippet]),
+	> :is(div:has(> table), [data-code-snippet]:not([data-pasky-code-wrap="on"])),
 :root[data-pasky-mono-wide="on"]
 	[data-transcript-answer]
 	[data-transcript-markdown]
 	> div
 	> details
 	> div
-	> :is(div:has(> table), [data-code-snippet]) {
+	> :is(div:has(> table), [data-code-snippet]:not([data-pasky-code-wrap="on"])) {
 	--pasky-wide-max: max(100%, calc(100cqi - 2 * var(--transcript-column-padding, 12px) - 20px));
 	position: relative;
 	inset-inline-start: 50%;
@@ -278,4 +278,29 @@
 	:is(th, td) {
 	--pasky-col-cap: clamp(34ch, 25cqi, 50ch);
 	max-inline-size: max(var(--pasky-col-cap), var(--pasky-cell-min, 0px));
+}
+
+/* A code block wrapped by its toggle (`code-wrap.tsx`): inside the text column, long words broken too. */
+[data-code-snippet][data-pasky-code-wrap="on"] pre {
+	min-inline-size: 0;
+}
+
+[data-code-snippet][data-pasky-code-wrap="on"] code {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+/* The toggle stands before Copy, which stays in its corner; the text keeps clear of both. */
+[data-pasky-code-wrap-toggle] {
+	order: -1;
+}
+
+@media (hover: hover) {
+	[data-code-snippet][data-variant="block"]:has(> * > [data-pasky-code-wrap-toggle]) {
+		--code-snippet-copy-clearance: calc(
+			var(--semantic-dimension-space-padding-xx-large) +
+			var(--semantic-dimension-space-padding-xxx-large) +
+			var(--semantic-dimension-size-small)
+		);
+	}
 }

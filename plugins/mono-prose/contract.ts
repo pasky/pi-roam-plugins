@@ -54,6 +54,13 @@ export const MonoWideBlocks = monoProsePlugin.preference<ToggleMode>("wide-block
 	default: "on",
 });
 
+/** Whether long lines in answers' code blocks wrap by default (`"off"`: they scroll sideways); each block has a toggle. */
+export const MonoCodeWrap = monoProsePlugin.preference<ToggleMode>("code-wrap", {
+	version: 1,
+	schema: oneOf("off", "on"),
+	default: "off",
+});
+
 /** Maximum width of the centered transcript column (prose and composer). */
 export const MonoColumnWidth = monoProsePlugin.preference<ColumnWidth>("column-width", {
 	version: 1,

@@ -5,6 +5,7 @@ import { command, pageHold } from "@earendil-works/pi-roam/v1/web";
 import { preferenceView } from "@earendil-works/pi-roam/v1/web/preferences";
 import {
 	MonoAntialiased,
+	MonoCodeWrap,
 	MonoColumnWidth,
 	MonoDarkCanvas,
 	MonoHeadingStyle,
@@ -17,6 +18,7 @@ import { messages } from "./messages.ts";
 import "./mono-prose.css";
 import {
 	MonoAntialiasedPicker,
+	MonoCodeWrapPicker,
 	MonoColumnWidthPicker,
 	MonoDarkCanvasPicker,
 	MonoHeadingStylePicker,
@@ -69,6 +71,13 @@ export default defineFacet((_host, self) => {
 		group: messages.message("prefGroup"),
 		description: messages.message("wideHint"),
 		component: MonoWideBlocksPicker,
+	});
+	preferenceView(self, {
+		preference: MonoCodeWrap,
+		title: messages.message("codeWrapTitle"),
+		group: messages.message("prefGroup"),
+		description: messages.message("codeWrapHint"),
+		component: MonoCodeWrapPicker,
 	});
 	preferenceView(self, {
 		preference: MonoColumnWidth,

@@ -1,11 +1,13 @@
-// Page hold and command: mirrors the person's mono prose preferences onto `document.documentElement` data attributes
+// Page hold and command: draws the code blocks' wrap toggles, mirrors the person's mono prose preferences onto `document.documentElement` data attributes
 // and handles the "Toggle mono prose" command palette action.
 
 import { type Command, TitleIcon, useAction, useCommand } from "@earendil-works/pi-roam/v1/web";
 import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { useEffect, useLayoutEffect } from "react";
+import { CodeWrapToggles } from "./code-wrap.tsx";
 import {
 	MonoAntialiased,
+	MonoCodeWrap,
 	MonoColumnWidth,
 	MonoDarkCanvas,
 	MonoHeadingStyle,
@@ -32,6 +34,7 @@ export function MonoProseHold() {
 	const [canvas] = usePreference(MonoDarkCanvas);
 	const [aa] = usePreference(MonoAntialiased);
 	const [wide] = usePreference(MonoWideBlocks);
+	const [codeWrap] = usePreference(MonoCodeWrap);
 	const [column] = usePreference(MonoColumnWidth);
 	const action = useAction();
 
@@ -61,5 +64,5 @@ export function MonoProseHold() {
 	}, [wide]);
 
 	useCommand(ToggleMonoProse, () => action.run((ctx) => setEnabled(enabled === "on" ? "off" : "on", ctx)));
-	return null;
+	return <CodeWrapToggles wrapByDefault={codeWrap === "on"} />;
 }
