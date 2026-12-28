@@ -8,12 +8,14 @@ Improves keyboard-first navigation inside Pi Roam sessions:
 - **Smart single-terminal toggle (`pasky.keyboard-flow.toggle-terminal`):** Opens and focuses the session’s Terminals pane, automatically spawning a shell if no terminal exists yet; if focus is already inside the Terminals pane, jumps straight back to the chat prompt.
 - **Focus chat prompt (`pasky.keyboard-flow.focus-prompt`):** Jumps directly from any side pane back into the chat prompt.
 
-## Suggested `keybindings.json`
+## Keys
 
-```jsonc
-{
-	"pasky.keyboard-flow.toggle-terminal": { "add": ["mod+e -"] },
-	"pasky.keyboard-flow.previous-response": { "add": ["mod+e p", "alt+pageUp"] },
-	"pasky.keyboard-flow.next-response": { "add": ["mod+e n", "alt+pageDown"] }
-}
-```
+Defaults, declared in `commands.ts` and rebindable in **Settings → Keyboard shortcuts**:
+
+| Command | Keys |
+| --- | --- |
+| `toggle-terminal` | `mod+e -` |
+| `previous-response` | `mod+e p`, `alt+pageUp` |
+| `next-response` | `mod+e n`, `alt+pageDown` |
+
+`keybindings.json` here holds the matching remaps of Pi Roam's own commands (pane and tab keys moved from `mod+;` to `mod+e`, session and terminal keys). Installing the plugin does not apply it: link or merge it into `~/.config/pi/server/default/keybindings.json`, as this repository's `config/` does.

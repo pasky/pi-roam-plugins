@@ -1,5 +1,11 @@
 {
 	"$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
 	"root": true,
-	"extends": ["@earendil-works/pi-roam/biome.plugin.json"]
+	"extends": ["@earendil-works/pi-roam/biome.plugin.json"],
+	"overrides": [
+		{
+			"includes": ["**/keybindings.json"],
+			"json": { "parser": { "allowComments": true } }
+		}
+	]
 }

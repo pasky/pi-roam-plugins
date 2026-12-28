@@ -17,6 +17,7 @@ export const ToggleTerminal: Command = {
 	id: keyboardFlowPlugin.id("toggle-terminal"),
 	title: messages.message("toggleTerminal"),
 	icon: TerminalIcon,
+	keys: ["mod+e -"],
 };
 
 /** Focus the transcript pane and place the caret directly in the chat prompt. */
@@ -31,6 +32,7 @@ export const PreviousResponse: Command = {
 	id: keyboardFlowPlugin.id("previous-response"),
 	title: messages.message("previousResponse"),
 	icon: ArrowUpwardIcon,
+	keys: ["mod+e p", "alt+pageUp"],
 	repeats: true,
 };
 
@@ -39,6 +41,7 @@ export const NextResponse: Command = {
 	id: keyboardFlowPlugin.id("next-response"),
 	title: messages.message("nextResponse"),
 	icon: ArrowDownwardIcon,
+	keys: ["mod+e n", "alt+pageDown"],
 	repeats: true,
 };
 

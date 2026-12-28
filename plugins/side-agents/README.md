@@ -22,4 +22,4 @@ Port of [`pi-side-agents`](https://github.com/pasky/pi-side-agents) to Pi Roam: 
 
 ## Setup skill
 
-Symlink `skills/agent-setup` into `~/.config/pi/skills/agent-setup` and mention `@agent-setup` in any project session to scaffold `.pi/side-agent-start.sh` and `.pi/side-agent-finish.sh`.
+Symlink `skills/agent-setup` (as this repository's `config/` does) into `~/.config/pi/skills/agent-setup` and mention `@agent-setup` in any project session to scaffold `.pi/side-agent-start.sh` and `.pi/side-agent-finish.sh`.

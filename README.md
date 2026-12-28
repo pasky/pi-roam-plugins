@@ -48,6 +48,21 @@ pi-roam plugin install ~/projects/pi-roam-plugins
 
 Adding a new folder under `plugins/<name>/` (with its own `plugin.json`) and clicking **Apply** (or running `pi-roam apply`) automatically discovers and loads it.
 
+## Personal config (`config/`)
+
+`config/` is my `~/.config/pi`: global `AGENTS.md`, skills, prompt templates and keybindings. Installing the plugins does not touch it. Files that belong to a plugin live in that plugin's folder, with a relative symlink in `config/`:
+
+- `config/server/default/keybindings.json` → `plugins/keyboard-flow/keybindings.json`
+- `config/skills/agent-setup` → `plugins/side-agents/skills/agent-setup`
+
+To use it on a new machine, move any existing `~/.config/pi` away, then:
+
+```sh
+ln -s ~/projects/pi-roam-plugins/config ~/.config/pi
+```
+
+Edits are live as saved, and so is switching branches in this checkout. `mcp.json` and `models.json` are gitignored, since they may hold credentials and this repository is public.
+
 ## Development
 
 ```sh
