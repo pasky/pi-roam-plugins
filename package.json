@@ -13,6 +13,7 @@
 		"./rail/contract": "./plugins/rail/contract.ts",
 		"./session-summary/contract": "./plugins/session-summary/contract.ts",
 		"./side-agents/contract": "./plugins/side-agents/contract.ts",
+		"./sticky-defaults/contract": "./plugins/sticky-defaults/contract.ts",
 		"./subscriptions/contract": "./plugins/subscriptions/contract.ts",
 		"./subscriptions/contract.web": "./plugins/subscriptions/contract.web.ts"
 	},
