@@ -145,10 +145,20 @@ it("auto-reports child completion to parent, supports send/status/stop/archive w
 		const tool = (name: "start" | "send" | "status" | "stop" | "list" | "archive") =>
 			`tools.${agentTool(SideAgentToolsKind.name, name)}`;
 
+		// What reaches the parent while it works joins that run, a moment later it starts one of its own. The parent's
+		// answers are scripted by their number, so the child always waits for the parent to be done with the last thing.
+		const parentDone = (last: string) => `
+			for (;;) {
+				const parent = await ${tool("status")}({ target: "parent" });
+				if (parent.state === "idle" && parent.events.at(-1)?.summary.includes(${JSON.stringify(last)})) break;
+				await new Promise((done) => setTimeout(done, 20));
+			}`;
+
 		// Child step 2 tests child -> parent `status({ target: "parent" })` and `send({ target: "parent", ... })`.
-		const childToParentScript = `
+		const childToParentScript = `${parentDone("Sent follow-up.")}
 			const parentSt = await ${tool("status")}({ target: "parent" });
 			const ping = await ${tool("send")}({ target: "parent", message: "Child ping to parent" });
+			${parentDone("Noted the ping.")}
 			return { parentEvents: parentSt.events.length, pingSent: ping.sent };`;
 
 		// Dedicated model provider for the child side agent so parent & child scripts never collide.
@@ -158,7 +168,12 @@ it("auto-reports child completion to parent, supports send/status/stop/archive w
 				workspace: piWs,
 				by,
 				name: "ChildFaux",
-				script: ["Child answer #1", callAnswer("codemode", { code: childToParentScript }), "Child answer #2"],
+				script: [
+					callAnswer("codemode", { code: parentDone("Spawned child.") }),
+					"Child answer #1",
+					callAnswer("codemode", { code: childToParentScript }),
+					"Child answer #2",
+				],
 			},
 			context,
 		);
@@ -202,8 +217,11 @@ it("auto-reports child completion to parent, supports send/status/stop/archive w
 				script: [
 					callAnswer("codemode", { code: startScript }),
 					"Spawned child.",
+					"Noted report #1.",
 					callAnswer("codemode", { code: sendScript }),
 					"Sent follow-up.",
+					"Noted the ping.",
+					"Noted report #2.",
 					callAnswer("codemode", { code: finishScript }),
 					"All finished.",
 				],
@@ -293,7 +311,7 @@ it("auto-reports child completion to parent, supports send/status/stop/archive w
 			(s) => s.includes("[side-agent parent-2 · answered") && s.includes("Child answer #1"),
 			"Child answer #1 auto-report",
 		);
-		await waitForParentEvent((s) => s.includes("Spawned child."), "Turn 1 completion");
+		await waitForParentEvent((s) => s.includes("Noted report #1."), "Turn 1 completion");
 		await waitParentIdle();
 
 		// Turn 2: parent calls send({ target: "parent-2", ... }); child inspects parent status, pings parent, and auto-reports "Child answer #2".
@@ -303,7 +321,7 @@ it("auto-reports child completion to parent, supports send/status/stop/archive w
 			(s) => s.includes("[side-agent parent-2 · answered") && s.includes("Child answer #2"),
 			"Child answer #2 auto-report",
 		);
-		await waitForParentEvent((s) => s.includes("Sent follow-up."), "Turn 2 completion");
+		await waitForParentEvent((s) => s.includes("Noted report #2."), "Turn 2 completion");
 		await waitParentIdle();
 
 		// Turn 3: parent inspects status (default 3 entries), stops idle child, and archives.
