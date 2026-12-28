@@ -71,6 +71,10 @@ Finished subagents stay one click away, in case you want to read what they reall
 
 ![The same session without and with quiet-work: on the right, thoughts are indented and tool calls sit in flat cards](plugins/quiet-work/screenshot.png)
 
+[**work-times**](plugins/work-times/README.md): how long each tool call took, counting while it runs, and dim timestamps in the margin.
+
+![Two tool calls with their durations, one still running, and timestamps in the left margin](docs/times.png)
+
 [**mono-prose**](plugins/mono-prose/README.md): answers in monospace, with glowing mint bold. Also wider tables and code.
 
 ![The same answer in default Pi Roam and in mono-prose](plugins/mono-prose/screenshot.png)

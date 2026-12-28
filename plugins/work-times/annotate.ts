@@ -1,0 +1,142 @@
+// Writes the times onto the transcript's rows, as attributes and a custom property that `work-times.css` draws: Pi Roam
+// draws the rows, and generated content stays out of selections and copies. Reads no layout but in a resize observer,
+// where it is fresh: measuring a row off screen would lay it out.
+
+import { callOf, clockOf, elapsedText, type RowName, type TimeBook, tookText } from "./time-book.ts";
+
+const TOOK = "--pasky-took";
+
+/** Room the time with seconds needs left of the text, beyond the 16px a line's hover fill reaches. */
+const LONG_ROOM_PX = 72;
+/** The same for hours and minutes alone. */
+const SHORT_ROOM_PX = 32;
+
+export type Annotator = {
+	/** Writes the rows again at the next frame: the book or what runs changed. */
+	refresh(): void;
+	stop(): void;
+};
+
+export type Going = {
+	/** The calls running now, by id. */
+	readonly calls: ReadonlySet<string>;
+	/** When the message being written began. */
+	readonly writing: number | undefined;
+};
+
+/**
+ * Keeps the rows of `conversation`'s transcript annotated: the one nearest to `anchor`, an element of its composer
+ * (kept sessions stay in the page, and conversations of two sessions may share a key). `onRows` hears the rows drawn.
+ */
+export function annotate(
+	anchor: HTMLElement,
+	conversation: string,
+	book: TimeBook,
+	going: () => Going,
+	onRows: (rows: readonly RowName[]) => void,
+): Annotator {
+	let content: HTMLElement | null = null;
+	let frame: number | undefined;
+	let timer: ReturnType<typeof setInterval> | undefined;
+
+	const rooms = new ResizeObserver(() => {
+		const scroller = content?.parentElement;
+		if (!content || !scroller) return;
+		const outside = content.getBoundingClientRect().left - scroller.getBoundingClientRect().left;
+		const room = outside + (Number.parseFloat(getComputedStyle(content).paddingInlineStart) || 0);
+		content.dataset.paskyTimes = room >= LONG_ROOM_PX ? "long" : room >= SHORT_ROOM_PX ? "short" : "none";
+	});
+	const rowsChange = new MutationObserver(() => refresh());
+
+	const find = () => {
+		if (content?.isConnected) return;
+		rooms.disconnect();
+		rowsChange.disconnect();
+		content = null;
+		const selector = `[data-transcript="${CSS.escape(conversation)}"] [data-selectable]`;
+		for (let around = anchor.parentElement; around !== null && content === null; around = around.parentElement)
+			content = around.querySelector<HTMLElement>(selector);
+		if (content === null) return;
+		rooms.observe(content);
+		if (content.parentElement !== null) rooms.observe(content.parentElement);
+		rowsChange.observe(content, { childList: true });
+	};
+
+	const write = () => {
+		frame = undefined;
+		find();
+		if (content === null) return;
+		const { calls, writing } = going();
+		const now = Date.now();
+		const names: RowName[] = [];
+		let day = clockOf(now).day;
+		for (const row of content.querySelectorAll<HTMLElement>(":scope > [data-row-key]")) {
+			const name = { key: row.dataset.rowKey ?? "", anchor: row.dataset.scrollAnchor ?? "" };
+			names.push(name);
+			const times = book.of(name);
+			// The line of a run with nothing committed yet: what is being written.
+			const at = times?.at ?? (name.anchor.startsWith("act:") ? writing : undefined);
+			if (at === undefined) {
+				delete row.dataset.paskyAt;
+				delete row.dataset.paskyAtShort;
+			} else {
+				const clock = clockOf(at);
+				const date = clock.day === day ? "" : `${clock.day.slice(5)}\n`;
+				day = clock.day;
+				put(row, "paskyAt", date + clock.long);
+				put(row, "paskyAtShort", date + clock.short);
+			}
+			const call = /^[sc]:/.test(name.key) ? callOf(name) : undefined;
+			if (call === undefined) continue;
+			const start = calls.has(call) ? book.startOf(call) : undefined;
+			const took =
+				times?.tookMs !== undefined
+					? tookText(times.tookMs)
+					: start === undefined
+						? undefined
+						: elapsedText(now - start);
+			const value = took === undefined ? "" : `"${took}"`;
+			if (row.style.getPropertyValue(TOOK) === value) continue;
+			if (value === "") row.style.removeProperty(TOOK);
+			else row.style.setProperty(TOOK, value);
+		}
+		if (calls.size > 0) timer ??= setInterval(refresh, 1000);
+		else {
+			clearInterval(timer);
+			timer = undefined;
+		}
+		onRows(names);
+	};
+	const refresh = () => {
+		frame ??= requestAnimationFrame(write);
+	};
+
+	// The transcript comes after its composer, and goes and comes with a reload of the conversation.
+	const pageChange = new MutationObserver(() => {
+		if (!content?.isConnected) refresh();
+	});
+	pageChange.observe(document.body, { childList: true, subtree: true });
+	refresh();
+
+	return {
+		refresh,
+		stop() {
+			if (frame !== undefined) cancelAnimationFrame(frame);
+			clearInterval(timer);
+			pageChange.disconnect();
+			rowsChange.disconnect();
+			rooms.disconnect();
+			if (content === null) return;
+			delete content.dataset.paskyTimes;
+			for (const row of content.querySelectorAll<HTMLElement>(":scope > [data-row-key]")) {
+				delete row.dataset.paskyAt;
+				delete row.dataset.paskyAtShort;
+				row.style.removeProperty(TOOK);
+			}
+		},
+	};
+}
+
+function put(row: HTMLElement, name: "paskyAt" | "paskyAtShort", value: string): void {
+	if (row.dataset[name] !== value) row.dataset[name] = value;
+}

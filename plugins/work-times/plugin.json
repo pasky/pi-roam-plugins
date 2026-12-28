@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "pasky.work-times",
+	"version": "0.1.0",
+	"title": "Work times",
+	"description": "Shows how long each tool call took (counting while it runs) and, very dimly in the margin left of the transcript, when each message, thought, tool call and answer happened.",
+	"requires": ["pi.transcript", "pi.preferences"]
+}

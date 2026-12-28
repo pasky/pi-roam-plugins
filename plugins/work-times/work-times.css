@@ -1,0 +1,52 @@
+/*
+ * The times `annotate.ts` writes onto the transcript's rows, as generated content: a call's duration at the end of its
+ * line, and when each row happened in the margin left of the text.
+ */
+
+:root[data-pasky-call-durations="on"] [data-row-key][style*="--pasky-took"] [data-transcript-step-row]::after {
+	content: var(--pasky-took);
+	flex: none;
+	margin-inline-start: auto;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+/* The line's chevron stays last. */
+:root[data-pasky-call-durations="on"]
+	[data-row-key][style*="--pasky-took"]
+	[data-transcript-step-row]
+	> [aria-hidden]:last-child {
+	order: 1;
+}
+
+:root[data-pasky-margin-timestamps="on"] [data-pasky-times] > [data-pasky-at] {
+	position: relative;
+}
+
+:root[data-pasky-margin-timestamps="on"] [data-pasky-times] > [data-pasky-at]::before {
+	content: attr(data-pasky-at) / "";
+	position: absolute;
+	inset-block-start: calc(var(--semantic-dimension-space-gap-small) + 14.5px);
+	/* Ends where the hover fill of the row's line begins, 16px before the text. */
+	inset-inline-end: calc(100% - var(--transcript-column-padding, 0px) + 20px);
+	color: var(--semantic-color-text-secondary);
+	font: 0.625rem / 1.2 var(--semantic-font-family-code);
+	text-align: end;
+	white-space: pre;
+	opacity: 0.45;
+	pointer-events: none;
+}
+
+/* No margin beyond the column: hours and minutes fit into its padding. */
+:root[data-pasky-margin-timestamps="on"] [data-pasky-times="short"] > [data-pasky-at]::before {
+	content: attr(data-pasky-at-short) / "";
+	inset-inline-end: calc(100% - var(--transcript-column-padding, 0px) + 3px);
+	font-size: 0.5625rem;
+	letter-spacing: -0.03em;
+}
+
+:root[data-pasky-margin-timestamps="on"] [data-pasky-times="none"] > [data-pasky-at]::before {
+	content: none;
+}

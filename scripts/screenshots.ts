@@ -25,6 +25,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import type { MachineId } from "@earendil-works/pi-roam/v1/environments";
+import { MyPreferences } from "@earendil-works/pi-roam/v1/preferences";
 import type { ProviderId } from "@earendil-works/pi-roam/v1/providers";
 import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
@@ -63,6 +64,7 @@ const PLUGINS = [
 	"rail",
 	"session-summary",
 	"side-agents",
+	"work-times",
 ].map((name) => path(`plugins/${name}/`));
 const VIEWPORT = { width: 1200, height: 720, phone: false };
 /** A README card's picture: a phone-wide window shown nearly 1:1 at half the README's width, all of one height. */
@@ -313,6 +315,34 @@ shot("calls", { ...VIEWPORT, width: 1134 }, async () => {
 	await visit(place, main);
 	await answered("jitter");
 	await shoot("calls", { x: 304, y: 100, width: 830, height: 440 });
+});
+
+/** Sets the detail level of the transcript for everyone looking: 4 shows each call as a row of its own. */
+const detail = (value: 1 | 2 | 3 | 4) =>
+	page.server.host.root(
+		async (ctx) => {
+			const preference = await ctx.get(MyPreferences, { key: "pi.transcript.detail" });
+			await preference.set({ version: 1, value }, ctx);
+		},
+		context,
+		{ principal: page.as },
+	);
+
+shot("times", { ...VIEWPORT, width: 1500 }, async () => {
+	const model = await scripted([
+		callAnswer("bash", { command: "sleep 2.4; echo '214 tests passed'" }),
+		callAnswer("bash", { command: "echo 'importing...'; sleep 14" }),
+		"Both pass, and the import from scratch takes **14 seconds** now.",
+	]);
+	const place = await project("import");
+	const main = await session(place, "Speed up the import", model);
+	await detail(4);
+	await visit(place, main);
+	await say(main, "is the import faster now? run the tests too");
+	await page.browser.wait(`document.querySelectorAll('[data-row-key^="s:"]').length === 2`);
+	await new Promise((done) => setTimeout(done, 4000));
+	await shoot("times", { x: 304, y: 100, width: 1196, height: 300 });
+	await detail(2);
 });
 
 shot("chips", NARROW, async () => {

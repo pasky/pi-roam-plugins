@@ -15,7 +15,8 @@
 		"./side-agents/contract": "./plugins/side-agents/contract.ts",
 		"./sticky-defaults/contract": "./plugins/sticky-defaults/contract.ts",
 		"./subscriptions/contract": "./plugins/subscriptions/contract.ts",
-		"./subscriptions/contract.web": "./plugins/subscriptions/contract.web.ts"
+		"./subscriptions/contract.web": "./plugins/subscriptions/contract.web.ts",
+		"./work-times/contract": "./plugins/work-times/contract.ts"
 	},
 	"private": true,
 	"description": "Personal plugins for Pi Roam.",
