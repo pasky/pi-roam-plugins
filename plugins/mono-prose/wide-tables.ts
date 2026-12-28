@@ -5,6 +5,8 @@
 // already wrapped under the CSS cap, any overflowing cell's `scrollWidth` directly reports its exact `min-content`
 // width; setting `--pasky-cell-min` on just that cell widens its column to fit without blowing out prose rows.
 
+import { onScreen } from "./on-screen.ts";
+
 /** Selector matching top-level (and top-level `<details>`) markdown tables inside assistant answers. */
 export const WIDE_TABLE_SELECTOR = [
 	"[data-transcript-answer] [data-transcript-markdown] > div > div > table",
@@ -43,9 +45,12 @@ export function cellMinWidthPx(metrics: CellOverflowMetrics): number | null {
 	return Math.ceil(needed);
 }
 
-/** Measures all cells in `table` in a single read pass, then updates `--pasky-cell-min` on any overflowing cell. */
-export function rescueTableOverflow(table: HTMLTableElement): void {
-	const cells = table.querySelectorAll<HTMLTableCellElement>("th, td");
+/**
+ * Measures all cells of `tables` in a single read pass, then updates `--pasky-cell-min` on any overflowing cell (written
+ * table by table, each would lay the whole page out again for the next one's reads).
+ */
+export function rescueTableOverflow(tables: readonly HTMLTableElement[]): void {
+	const cells = tables.flatMap((table) => [...table.querySelectorAll<HTMLTableCellElement>("th, td")]);
 	const updates: Array<readonly [HTMLTableCellElement, string]> = [];
 	for (const cell of cells) {
 		if (cell.clientWidth <= 0 || cell.scrollWidth <= cell.clientWidth + 1) continue;
@@ -90,9 +95,7 @@ function collectWideTablesFromNode(node: Node, into: Set<HTMLTableElement>): voi
  * image) overflows the CSS per-column cap. Returns a cleanup function that disconnects observers and clears overrides.
  */
 export function watchWideTables(root: Document = document): () => void {
-	const pending = new Set<HTMLTableElement>();
 	const observedScrollers = new Set<Element>();
-	let frame: number | null = null;
 
 	const resizeObserver =
 		typeof ResizeObserver === "undefined"
@@ -115,29 +118,18 @@ export function watchWideTables(root: Document = document): () => void {
 		resizeObserver.observe(scroller);
 	};
 
-	const flush = (): void => {
-		frame = null;
-		for (const table of pending) {
-			if (!table.isConnected || !table.matches(WIDE_TABLE_SELECTOR)) continue;
-			ensureScrollerObserved(table);
-			rescueTableOverflow(table);
-		}
-		pending.clear();
-	};
-
-	const schedule = (): void => {
-		if (frame !== null || pending.size === 0) return;
-		frame = requestAnimationFrame(flush);
-	};
+	const shown = onScreen((elements) => {
+		const tables = (elements as readonly HTMLTableElement[]).filter((table) => table.matches(WIDE_TABLE_SELECTOR));
+		for (const table of tables) ensureScrollerObserved(table);
+		rescueTableOverflow(tables);
+	});
 
 	const queueAll = (): void => {
-		for (const table of root.querySelectorAll<HTMLTableElement>(WIDE_TABLE_SELECTOR)) {
-			pending.add(table);
-		}
-		schedule();
+		for (const table of root.querySelectorAll<HTMLTableElement>(WIDE_TABLE_SELECTOR)) shown.look(table);
 	};
 
 	const mutationObserver = new MutationObserver((records) => {
+		const pending = new Set<HTMLTableElement>();
 		for (const record of records) {
 			if (record.type === "characterData") {
 				const cell = record.target.parentElement?.closest<HTMLTableCellElement>("th, td");
@@ -163,26 +155,14 @@ export function watchWideTables(root: Document = document): () => void {
 			if (targetEl !== null) collectWideTablesFromNode(targetEl, pending);
 			for (const added of record.addedNodes) collectWideTablesFromNode(added, pending);
 		}
-		schedule();
+		for (const table of pending) shown.look(table);
 	});
 
 	const onImageLoad = (event: Event): void => {
 		const target = event.target;
 		if (!(target instanceof HTMLImageElement)) return;
 		const table = target.closest<HTMLTableElement>("table");
-		if (table?.matches(WIDE_TABLE_SELECTOR)) {
-			pending.add(table);
-			schedule();
-		}
-	};
-
-	const onDetailsToggle = (event: Event): void => {
-		const target = event.target;
-		if (!(target instanceof HTMLDetailsElement) || !target.open) return;
-		for (const table of target.querySelectorAll<HTMLTableElement>(WIDE_TABLE_SELECTOR)) {
-			pending.add(table);
-		}
-		schedule();
+		if (table?.matches(WIDE_TABLE_SELECTOR)) shown.look(table);
 	};
 
 	mutationObserver.observe(root.body ?? root.documentElement, {
@@ -191,15 +171,13 @@ export function watchWideTables(root: Document = document): () => void {
 		characterData: true,
 	});
 	root.addEventListener("load", onImageLoad, true);
-	root.addEventListener("toggle", onDetailsToggle, true);
 	queueAll();
 
 	return () => {
-		if (frame !== null) cancelAnimationFrame(frame);
+		shown.stop();
 		mutationObserver.disconnect();
 		resizeObserver?.disconnect();
 		root.removeEventListener("load", onImageLoad, true);
-		root.removeEventListener("toggle", onDetailsToggle, true);
 		for (const cell of root.querySelectorAll<HTMLTableCellElement>(
 			`th[style*="${CELL_MIN_PROP}"], td[style*="${CELL_MIN_PROP}"]`,
 		)) {

@@ -19,13 +19,13 @@
  * Settings and People modals keep Pi Roam's default `48rem` (768px) measure.
  */
 :root[data-pasky-mono-column="wikipedia"]
-	:is([data-coding-area], [data-coding-start], [data-transcript-scroller], :has(> [data-main-foot])) {
+	:is([data-coding-area], [data-coding-start], [data-transcript-scroller], [data-main-foot]) {
 	--semantic-dimension-size-max-width-content-medium: 60rem;
 	--semantic-dimension-size-max-width-text: 60rem;
 }
 
 :root[data-pasky-mono-column="wide"]
-	:is([data-coding-area], [data-coding-start], [data-transcript-scroller], :has(> [data-main-foot])) {
+	:is([data-coding-area], [data-coding-start], [data-transcript-scroller], [data-main-foot]) {
 	--semantic-dimension-size-max-width-content-medium: 70rem;
 	--semantic-dimension-size-max-width-text: 70rem;
 }
@@ -223,20 +223,15 @@
 /*
  * Wide markdown tables and fenced code blocks in assistant answers (`data-pasky-mono-wide="on"`):
  * - Scoped to `[data-transcript-answer]` so incoming agent/subagent message bubbles stay contained.
- * - Disables `content-visibility: auto` paint clipping only on seen rows that hold a top-level answer table or code
- *   block, letting the block extend symmetrically past the 832px column into the conversation pane's open margin.
+ * - Widens the clip of seen rows (Pi Roam skips them off screen, which contains their paint), letting a block extend
+ *   symmetrically past the 832px column into the conversation pane's open margin. Not `content-visibility: visible`:
+ *   then every row held is drawn, which made switching sessions some 160 ms slower.
  * - Uses `inline-size: max-content` clamped between 100% (column width) and the full conversation pane width minus
  *   padding, so narrow blocks stay flush with prose, wider blocks expand only as much as needed, and mega-wide blocks
  *   scroll horizontally inside their own viewport with Elanor's edge fade.
  */
-:root[data-pasky-mono-wide="on"]
-	[data-row-key][data-seen]:has(
-		[data-transcript-answer] [data-transcript-markdown] > div > div > table,
-		[data-transcript-answer] [data-transcript-markdown] > div > [data-code-snippet],
-		[data-transcript-answer] [data-transcript-markdown] > div > details > div > div > table,
-		[data-transcript-answer] [data-transcript-markdown] > div > details > div > [data-code-snippet]
-	) {
-	content-visibility: visible;
+:root[data-pasky-mono-wide="on"] [data-row-key][data-seen] {
+	overflow-clip-margin: 100vw;
 }
 
 :root[data-pasky-mono-wide="on"]

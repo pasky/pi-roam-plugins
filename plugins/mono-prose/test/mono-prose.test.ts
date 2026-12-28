@@ -53,7 +53,7 @@ test("mono-prose.css covers light mode, explicit/system dark mode, wide blocks, 
 	assert.match(css, /strong:not\(\[data-text-context="ui"\] \*\)/);
 	assert.match(css, /content: "## "/);
 	assert.match(css, /:root\[data-pasky-mono-wide="on"\]/);
-	assert.match(css, /content-visibility: visible;/);
+	assert.match(css, /overflow-clip-margin: 100vw;/);
 	assert.match(css, /\[data-transcript-markdown\] > div > div > table/);
 	assert.match(css, /inline-size: max-content;/);
 	assert.match(css, /--pasky-col-cap: clamp\(34ch, 25cqi, 50ch\);/);

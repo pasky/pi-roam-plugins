@@ -5,6 +5,7 @@ import { IconButton } from "@earendil-works/elanor-react";
 import { createPortal, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { messages } from "./messages.ts";
+import { onScreen } from "./on-screen.ts";
 
 /** Code blocks in assistant answers, at any depth (lists, quotes, `<details>`). */
 const BLOCK_SELECTOR = "[data-transcript-answer] [data-transcript-markdown] [data-code-snippet]";
@@ -17,92 +18,99 @@ type LongBlock = { readonly block: HTMLElement; readonly slot: HTMLElement };
 type Measure = { readonly text: string; readonly font: string; readonly width: number };
 const measured = new WeakMap<HTMLElement, Measure>();
 
-/** How wide `code`'s longest line is unwrapped, measured out of sight: whether the block itself is wrapped is no matter. */
-function lineWidth(code: HTMLElement): number {
-	const { font, letterSpacing, tabSize } = getComputedStyle(code);
-	const text = code.textContent ?? "";
-	const last = measured.get(code);
-	if (last?.text === text && last.font === font) return last.width;
-	const probe = document.createElement("div");
-	probe.style.cssText = "position: absolute; inline-size: max-content; white-space: pre;";
-	// In a shadow root, so the page's styles leave it alone.
+/**
+ * How wide the longest line of each of `codes` is unwrapped, measured out of sight: whether a block itself is wrapped
+ * is no matter. All at once: a probe added and measured per block would lay the whole page out again for each.
+ */
+function lineWidths(codes: readonly HTMLElement[]): ReadonlyMap<HTMLElement, number> {
+	const widths = new Map<HTMLElement, number>();
+	const probes: { code: HTMLElement; text: string; font: string; probe: HTMLElement }[] = [];
+	for (const code of codes) {
+		const { font, letterSpacing, tabSize } = getComputedStyle(code);
+		const text = code.textContent ?? "";
+		const last = measured.get(code);
+		if (last?.text === text && last.font === font) {
+			widths.set(code, last.width);
+			continue;
+		}
+		const probe = document.createElement("div");
+		probe.style.cssText = "position: absolute; inline-size: max-content; white-space: pre;";
+		Object.assign(probe.style, { font, letterSpacing, tabSize });
+		probe.textContent = text;
+		probes.push({ code, text, font, probe });
+	}
+	if (probes.length === 0) return widths;
+	// In a shadow root, so the page's styles leave them alone.
 	const host = document.createElement("div");
 	host.setAttribute("aria-hidden", "true");
 	host.style.cssText =
 		"position: fixed; inset: 0 auto auto 0; inline-size: 0; block-size: 0; overflow: hidden; visibility: hidden;";
-	host.attachShadow({ mode: "open" }).append(probe);
-	Object.assign(probe.style, { font, letterSpacing, tabSize });
-	probe.textContent = text;
+	host.attachShadow({ mode: "open" }).append(...probes.map(({ probe }) => probe));
 	document.body.append(host);
-	const { width } = probe.getBoundingClientRect();
-	host.remove();
 	// Not kept while a font still loads: the text is in its fallback till then.
-	if (document.fonts.status === "loaded") measured.set(code, { text, font, width });
-	return width;
+	const loaded = document.fonts.status === "loaded";
+	for (const { code, text, font, probe } of probes) {
+		const { width } = probe.getBoundingClientRect();
+		widths.set(code, width);
+		if (loaded) measured.set(code, { text, font, width });
+	}
+	host.remove();
+	return widths;
 }
 
 const px = (value: string) => Number.parseFloat(value) || 0;
 
 /**
- * Whether a block's longest line, unwrapped, doesn't fit the text column. The room the toggle itself takes doesn't
- * count, nor whether the block is wrapped: the answer depends on the text and the column alone.
+ * How wide a block's lines may be to fit the text column, and its code; none while it is hidden. The room the toggle
+ * itself takes doesn't count, nor whether the block is wrapped: the answer depends on the text and the column alone.
  */
-function isLong(block: HTMLElement): boolean {
+function roomIn(block: HTMLElement): { readonly code: HTMLElement; readonly room: number } | undefined {
 	const pre = block.querySelector("pre");
 	const code = pre?.querySelector("code");
 	const scroller = pre?.parentElement;
 	const column = block.parentElement;
-	if (!pre || !code || !scroller || column === null) return false;
+	if (!pre || !code || !scroller || column === null) return undefined;
 	const inColumn = getComputedStyle(column);
 	const room = column.clientWidth - px(inColumn.paddingInlineStart) - px(inColumn.paddingInlineEnd);
 	// Hidden, such as in closed `<details>`: looked at again once its size changes.
-	if (room <= 0 || block.offsetWidth === 0) return false;
+	if (room <= 0 || block.offsetWidth === 0) return undefined;
 	const inPre = getComputedStyle(pre);
 	const toggle = block.querySelector<HTMLElement>("[data-pasky-code-wrap-toggle]")?.offsetWidth ?? 0;
 	const around =
 		px(inPre.paddingInlineStart) + px(inPre.paddingInlineEnd) + block.offsetWidth - scroller.offsetWidth - toggle;
-	return lineWidth(code) + around > room + 1;
+	return { code, room: room - around };
 }
 
-/** Reports the answers' code blocks with long lines, and where their toggle goes, as they come, change and go. */
+/**
+ * Reports the answers' code blocks with long lines, and where their toggle goes, as they come on screen, change and go.
+ */
 function watchLongBlocks(report: (blocks: readonly LongBlock[]) => void): () => void {
 	const long = new Map<HTMLElement, HTMLElement>();
-	const pending = new Set<HTMLElement>();
-	let frame: number | null = null;
+	const tell = () => report([...long].map(([block, slot]) => ({ block, slot })));
 
-	const flush = () => {
-		frame = null;
+	const blocks = onScreen((shown) => {
+		const looked = shown.map((block) => ({ block, fit: roomIn(block) }));
+		const widths = lineWidths(looked.flatMap(({ fit }) => (fit === undefined ? [] : [fit.code])));
 		let changed = false;
-		for (const block of long.keys()) {
-			if (!block.isConnected) {
-				long.delete(block);
-				changed = true;
-			}
-		}
-		for (const block of pending) {
-			if (!block.isConnected) continue;
+		for (const { block, fit } of looked) {
 			resizes.observe(block);
 			// Its column too: a block grown to its text keeps its size as the column changes.
 			if (block.parentElement !== null) resizes.observe(block.parentElement);
 			const slot = block.querySelector<HTMLElement>("[data-copy-state]")?.parentElement;
-			const next = slot && isLong(block) ? slot : undefined;
+			const next = slot && fit !== undefined && widths.get(fit.code)! > fit.room + 1 ? slot : undefined;
 			if (next === long.get(block)) continue;
 			if (next === undefined) long.delete(block);
 			else long.set(block, next);
 			changed = true;
 		}
-		pending.clear();
-		if (changed) report([...long].map(([block, slot]) => ({ block, slot })));
-	};
-	const schedule = () => {
-		frame ??= requestAnimationFrame(flush);
-	};
+		if (changed) tell();
+	});
 	const queue = (node: Node) => {
 		const element = node instanceof Element ? node : node.parentElement;
 		if (element === null) return;
 		const around = element.closest<HTMLElement>(BLOCK_SELECTOR);
-		if (around !== null) pending.add(around);
-		else for (const block of element.querySelectorAll<HTMLElement>(BLOCK_SELECTOR)) pending.add(block);
+		if (around !== null) blocks.look(around);
+		else for (const block of element.querySelectorAll<HTMLElement>(BLOCK_SELECTOR)) blocks.look(block);
 	};
 
 	const resizes = new ResizeObserver((entries) => {
@@ -110,7 +118,6 @@ function watchLongBlocks(report: (blocks: readonly LongBlock[]) => void): () => 
 			if (target.isConnected) queue(target);
 			else resizes.unobserve(target);
 		}
-		schedule();
 	});
 	const mutations = new MutationObserver((records) => {
 		let removed = false;
@@ -121,14 +128,16 @@ function watchLongBlocks(report: (blocks: readonly LongBlock[]) => void): () => 
 			else for (const node of record.addedNodes) queue(node);
 			removed ||= record.removedNodes.length > 0;
 		}
-		if (pending.size > 0 || (removed && long.size > 0)) schedule();
+		if (!removed) return;
+		const gone = [...long.keys()].filter((block) => !block.isConnected);
+		for (const block of gone) long.delete(block);
+		if (gone.length > 0) tell();
 	});
 	mutations.observe(document.body, { childList: true, subtree: true, characterData: true });
 	queue(document.body);
-	schedule();
 
 	return () => {
-		if (frame !== null) cancelAnimationFrame(frame);
+		blocks.stop();
 		mutations.disconnect();
 		resizes.disconnect();
 	};

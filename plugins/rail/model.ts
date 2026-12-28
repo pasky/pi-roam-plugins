@@ -51,7 +51,7 @@ export function numbersCss(numbers: readonly SessionNumber[]): string {
 	return numbers
 		.map(({ session, number }) => {
 			const id = JSON.stringify(session);
-			return `:is([data-coding-item=${id}],[data-coding-pinned-item=${id}])>:has(>[data-coding-row])::before{content:"${number}"}`;
+			return `:is([data-coding-item=${id}]>*,[data-coding-pinned-item=${id}]>*):has(>[data-coding-row])::before{content:"${number}"}`;
 		})
 		.join("\n");
 }

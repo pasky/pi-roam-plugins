@@ -116,28 +116,32 @@
 	display: none;
 }
 
-/* A badged row's line: the rail's grid has no column for the badge. */
-:is([data-coding-item], [data-coding-pinned-item]) > :has(> [data-pasky-side-agent-host]) {
+/* A badged row's line: the rail's grid has no column for the badge. Each `:has()` stands after
+ * what narrows it to the rail's rows: selectors match from the right, so a compound starting with `:has()` is checked for
+ * every element of the page, and again as any is added, transcripts included. */
+:is([data-coding-item] > *, [data-coding-pinned-item] > *):has(> [data-pasky-side-agent-host]) {
 	display: flex;
 	align-items: center;
 	column-gap: var(--semantic-dimension-space-gap-x-small, 6px);
 }
 
-:has(> [data-pasky-side-agent-host]) > * {
+:is([data-coding-item] > *, [data-coding-pinned-item] > *):has(> [data-pasky-side-agent-host]) > * {
 	flex: none;
 }
 
 /* The name gives way first, then the agent id; a rename's field takes the name's place. */
-:has(> [data-pasky-side-agent-host]) > [data-coding-row] {
+:is([data-coding-item] > *, [data-coding-pinned-item] > *):has(> [data-pasky-side-agent-host]) > [data-coding-row] {
 	flex: 0 1 auto;
 	min-inline-size: 0;
 }
 
-:has(> [data-pasky-side-agent-host]) > :has(input) {
+:is([data-coding-item] > * > *, [data-coding-pinned-item] > * > *):has(input):is(
+		:has(> [data-pasky-side-agent-host]) > *
+	) {
 	flex: 1 1 0;
 }
 
-:has(> [data-pasky-side-agent-host]) > :last-child {
+:is([data-coding-item] > *, [data-coding-pinned-item] > *):has(> [data-pasky-side-agent-host]) > :last-child {
 	margin-inline-start: auto;
 	max-inline-size: 40%;
 }
@@ -190,6 +194,7 @@
 	cursor: pointer;
 }
 
+/* biome-ignore lint/style/noDescendingSpecificity: no fold button is a direct part of a row's line */
 .pasky-side-agent-fold > * {
 	grid-area: 1 / 1;
 }

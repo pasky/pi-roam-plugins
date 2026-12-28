@@ -14,8 +14,9 @@
 }
 
 /* A session's number stands in the column of the project folders' icons, however deep its row (its text comes from the
- * rules hold.ts writes by session id). */
-:is([data-coding-item-of="session"], [data-coding-pinned-item]) > :has(> [data-coding-row])::before {
+ * rules hold.ts writes by session id). The row comes before its `:has()`: a compound starting with `:has()` is checked
+ * for every element of the page. */
+:is([data-coding-item-of="session"] > *, [data-coding-pinned-item] > *):has(> [data-coding-row])::before {
 	position: absolute;
 	inset-inline-start: var(--rail-row-start);
 	inset-block-start: 50%;
@@ -40,8 +41,7 @@
 
 /* Cmd+E " awaits a number. */
 [data-pasky-rail-jumping]
-	:is([data-coding-item-of="session"], [data-coding-pinned-item])
-	> :has(> [data-coding-row])::before {
+	:is([data-coding-item-of="session"] > *, [data-coding-pinned-item] > *):has(> [data-coding-row])::before {
 	color: var(--semantic-color-text-primary);
 	font-weight: 700;
 }

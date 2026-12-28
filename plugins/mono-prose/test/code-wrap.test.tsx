@@ -135,3 +135,20 @@ it("offers the toggle by the text and the column alone, and keeps a pick from na
 		assert.equal(await offered(fits - 4, from), true, `doesn't fit, from ${from}`);
 	}
 });
+
+it("leaves a block alone in a row the browser skips off screen, until it is scrolled to", async () => {
+	const page = await componentPage();
+	page.render(
+		<div data-test-scroller="" style={{ height: 300, overflow: "auto" }}>
+			<div style={{ height: 6000 }} />
+			<div style={{ contentVisibility: "auto", containIntrinsicBlockSize: "auto 200px" }}>
+				<Answer code={[LONG]} />
+			</div>
+		</div>,
+	);
+	await waitFor(() => assert.equal(blocks().length, 1));
+	await new Promise((resolve) => setTimeout(resolve, 300));
+	assert.equal(toggleOf(blocks()[0]), null);
+	document.querySelector("[data-test-scroller]")!.scrollTo(0, 6000);
+	await waitFor(() => assert.ok(toggleOf(blocks()[0])));
+});
