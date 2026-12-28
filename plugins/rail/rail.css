@@ -12,3 +12,39 @@
 :has(> [data-coding-fold][aria-expanded="true"]) > * [data-pasky-rail-project] {
 	display: none;
 }
+
+/* A session's number, before its name (its text comes from the rules hold.tsx writes by session id). The rail's grid has
+ * no column for it: pasky.side-agents lays its badged rows out the same way. */
+:is([data-coding-item-of="session"], [data-coding-pinned-item]) > :has(> [data-coding-row]) {
+	display: flex;
+	align-items: center;
+	column-gap: var(--semantic-dimension-space-gap-x-small, 6px);
+}
+
+:is([data-coding-item-of="session"], [data-coding-pinned-item]) > :has(> [data-coding-row])::before {
+	flex: none;
+	min-inline-size: 2ch;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	font-variant-numeric: tabular-nums;
+	text-align: end;
+}
+
+:is([data-coding-item-of="session"], [data-coding-pinned-item]) > :has(> [data-coding-row]) > * {
+	flex: none;
+}
+
+/* The name gives way; a rename's field takes its place. */
+:is([data-coding-item-of="session"], [data-coding-pinned-item]) > * > [data-coding-row] {
+	flex: 0 1 auto;
+	min-inline-size: 0;
+}
+
+:is([data-coding-item-of="session"], [data-coding-pinned-item]) > :has(> [data-coding-row]) > :has(input) {
+	flex: 1 1 0;
+}
+
+:is([data-coding-item-of="session"], [data-coding-pinned-item]) > :has(> [data-coding-row]) > :last-child {
+	margin-inline-start: auto;
+	max-inline-size: 40%;
+}

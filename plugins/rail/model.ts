@@ -2,6 +2,7 @@
 
 import type { KindName, SelectionRow, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import type { SessionNumber } from "./numbering.ts";
 import { type Rollup, type RollupRow, rollupOf } from "./session-rollup.tsx";
 
 /** What the model reads of a Selection row. */
@@ -41,6 +42,16 @@ export function emptyLastCss({ projects }: RailTweaks): string {
 	const items = empty.map((id) => `[data-coding-item=${JSON.stringify(id)}]`).join(",");
 	// `!important`: pasky.side-agents writes inline orders where it nests sessions.
 	return `[data-coding-places] :is(${items}){order:100000!important}`;
+}
+
+/** The style rules drawing each session's number at the start of its row, in the tree and in Pinned. */
+export function numbersCss(numbers: readonly SessionNumber[]): string {
+	return numbers
+		.map(({ session, number }) => {
+			const id = JSON.stringify(session);
+			return `:is([data-coding-item=${id}],[data-coding-pinned-item=${id}])>:has(>[data-coding-row])::before{content:"${number}"}`;
+		})
+		.join("\n");
 }
 
 const NONE: RailTweaks = { sessions: [], projects: new Map() };

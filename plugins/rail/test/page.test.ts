@@ -34,6 +34,8 @@ async function rows({ server, as }: OpenedPage) {
 				{ kind, workspace, name, input: kind === Project.name ? { folder: tmpdir() } : {}, by },
 				context,
 			),
+		archive: (parent: WorkspaceId, workspace: WorkspaceId) =>
+			store.setArchived({ parent, workspace, archived: true }, context),
 		says: (row: WorkspaceId, attention: "none" | "working" | "failed", hoursAgo: number) =>
 			store.setFacts(
 				{ row, kind: SessionWorkspace.name, attention, touchedAt: (Date.now() - hoursAgo * HOUR) as EpochMs },
@@ -66,6 +68,45 @@ it("sorts empty projects last, and says a project's sessions' state on its row o
 
 		await browser.click(`[data-coding-fold="${beta}"]`);
 		await browser.wait(`document.querySelector('[data-coding-item="${old}"]') !== null && ${shown} === false`);
+		assert.deepEqual(browser.errors, []);
+	} finally {
+		await page.close(context);
+	}
+});
+
+it("numbers sessions, jumps to a typed number, and gives an archived session's number to the next one", async () => {
+	const page = await openPage({ plugins: [ROOT], as: owner, viewport: DESKTOP }, context);
+	try {
+		const { browser } = page;
+		const { pi, make, archive } = await rows(page);
+		const project = await make(Project.name, pi, "Project");
+		const first = await make(SessionWorkspace.name, project, "First");
+		const second = await make(SessionWorkspace.name, project, "Second");
+		const number = (id: WorkspaceId) =>
+			`getComputedStyle(document.querySelector('[data-coding-item="${id}"] > *') ?? document.body, "::before").content`;
+
+		await page.open(`/w/${pi}/${project}?app=pi.coding.app`);
+		await browser.wait(`${number(first)} === '"1"' && ${number(second)} === '"2"'`);
+
+		const press = (type: string) =>
+			browser.call("Input.dispatchKeyEvent", {
+				type,
+				modifiers: 2,
+				key: "e",
+				code: "KeyE",
+				windowsVirtualKeyCode: 69,
+			});
+		await press("rawKeyDown");
+		await press("keyUp");
+		await browser.wait(`document.querySelectorAll('[role="option"]').length === 2`);
+		await browser.call("Input.insertText", { text: "2" });
+		await browser.wait(`location.pathname.includes(${JSON.stringify(second)})`);
+		await browser.wait(`document.querySelector('[role="option"]') === null`);
+
+		await archive(project, first);
+		await browser.wait(`document.querySelector('[data-coding-item="${first}"]') === null`);
+		const third = await make(SessionWorkspace.name, project, "Third");
+		await browser.wait(`${number(third)} === '"1"' && ${number(second)} === '"2"'`);
 		assert.deepEqual(browser.errors, []);
 	} finally {
 		await page.close(context);

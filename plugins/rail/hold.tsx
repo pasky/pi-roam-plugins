@@ -2,15 +2,19 @@
 // per-row style rules (rules by row id, so nothing here touches the DOM React draws).
 
 import { PI_WORKSPACE } from "@earendil-works/pi-roam/v1";
-import { useAction, useSelection } from "@earendil-works/pi-roam/v1/web";
+import { useAction, useCommand, useHeld, useSelection } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useLayoutEffect, useMemo } from "react";
-import { RailRows } from "./contract.ts";
-import { emptyLastCss, railStore, tweaksOf } from "./model.ts";
+import { RailRows, SessionNumbers } from "./contract.ts";
+import { JumpPage, JumpToSession } from "./jump.tsx";
+import { emptyLastCss, numbersCss, railStore, tweaksOf } from "./model.ts";
 import { railPlugin } from "./plugin.ts";
 import "./rail.css";
 
 /** One list for the page's life, whatever screen shows. */
 const SCREEN = railPlugin.id("rail");
+
+const NO_PARAMS = {} as const;
+const READ_NUMBERS = ["numbers"] as const;
 
 export function RailHold() {
 	const list = useSelection(RailRows, { workspace: PI_WORKSPACE, screen: SCREEN });
@@ -27,7 +31,10 @@ export function RailHold() {
 	useEffect(() => {
 		if (tweaks !== undefined) railStore.write(tweaks);
 	}, [tweaks]);
-	const css = tweaks === undefined ? "" : emptyLastCss(tweaks);
+	const held = useHeld(SessionNumbers, NO_PARAMS, READ_NUMBERS);
+	const numbers = held.kind === "ready" ? held.held.data.numbers : undefined;
+	const css = `${tweaks === undefined ? "" : emptyLastCss(tweaks)}\n${numbers === undefined ? "" : numbersCss(numbers)}`;
+	useCommand(JumpToSession, () => ({ page: <JumpPage /> }));
 	useLayoutEffect(() => {
 		// A constructed sheet: the page's content security policy refuses an inline style element.
 		const sheet = new CSSStyleSheet();
