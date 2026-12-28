@@ -37,7 +37,7 @@
 	flex-direction: column;
 	gap: 8px;
 	/* The text stands as far from the border as the composer's does (its 16px text inset). */
-	padding: 12px var(--semantic-dimension-space-padding-x-large, 16px);
+	padding: 16px var(--semantic-dimension-space-padding-x-large, 16px) 10px;
 	border: var(--semantic-dimension-border-width-default, 1px) solid
 		var(--semantic-color-border-secondary, rgb(128 128 128 / 0.3));
 	border-radius: var(--semantic-dimension-radius-medium, 8px);
