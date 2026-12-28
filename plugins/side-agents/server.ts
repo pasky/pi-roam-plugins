@@ -1370,8 +1370,6 @@ export default defineFacet((host, self) => {
 				try {
 					await runtime.value.host.root(async (root) => {
 						const store = await root.get(SideAgentStore, {});
-						// A start script under way still writes in the worktree.
-						await startScripts.get(rec.session)?.catch(() => {});
 						await store.change({ session: rec.session, archived: true }, root);
 						try {
 							const machineHost = await reachHostOrThrow(connections.value, rec.workspace, rec.machine, root);
@@ -1424,6 +1422,8 @@ export default defineFacet((host, self) => {
 						};
 						const react = async () => {
 							try {
+								// A start script under way still writes in the worktree; the state is read after it.
+								await startScripts.get(rec.session)?.catch(() => {});
 								const things = await ctx.get(Things, {});
 								const [state] = await things.archivedOf({ workspaces: [rec.session] }, ctx);
 								// A removed session is left out of the answer: its slot is free too.
