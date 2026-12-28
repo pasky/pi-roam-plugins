@@ -2,7 +2,7 @@
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "pasky.rail",
 	"title": "Rail",
-	"description": "Sidebar tweaks for many projects: empty projects sort last, and a folded project shows its sessions' combined status or latest activity, and sessions are numbered, with Ctrl+E and a number jumping to one.",
+	"description": "Sidebar tweaks for many projects: empty projects sort last, and a folded project shows its sessions' combined status or latest activity, and sessions are numbered, with Cmd+E \" and a number jumping to one.",
 	"version": "0.1.0",
 	"requires": ["pi.coding", "pi.commands", "pi.sessions", "pi.transcript"]
 }

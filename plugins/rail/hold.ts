@@ -2,10 +2,10 @@
 // per-row style rules (rules by row id, so nothing here touches the DOM React draws).
 
 import { PI_WORKSPACE } from "@earendil-works/pi-roam/v1";
-import { useAction, useCommand, useHeld, useSelection } from "@earendil-works/pi-roam/v1/web";
-import { useEffect, useLayoutEffect, useMemo } from "react";
+import { useAction, useCommand, useHeld, useLinks, useSelection } from "@earendil-works/pi-roam/v1/web";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { RailRows, SessionNumbers } from "./contract.ts";
-import { JumpPage, JumpToSession } from "./jump.tsx";
+import { awaitNumber, JumpToSession, reveal } from "./jump.ts";
 import { emptyLastCss, numbersCss, railStore, tweaksOf } from "./model.ts";
 import { railPlugin } from "./plugin.ts";
 import "./rail.css";
@@ -34,7 +34,17 @@ export function RailHold() {
 	const held = useHeld(SessionNumbers, NO_PARAMS, READ_NUMBERS);
 	const numbers = held.kind === "ready" ? held.held.data.numbers : undefined;
 	const css = `${tweaks === undefined ? "" : emptyLastCss(tweaks)}\n${numbers === undefined ? "" : numbersCss(numbers)}`;
-	useCommand(JumpToSession, () => ({ page: <JumpPage /> }));
+	const links = useLinks();
+	const endJump = useRef<() => void>(undefined);
+	const jump = () => {
+		endJump.current?.();
+		endJump.current = awaitNumber(numbers ?? [], (session) => {
+			links.open({ kind: "workspace", workspace: session });
+			reveal(session);
+		});
+	};
+	useCommand(JumpToSession, numbers === undefined ? undefined : jump);
+	useEffect(() => () => endJump.current?.(), []);
 	useLayoutEffect(() => {
 		// A constructed sheet: the page's content security policy refuses an inline style element.
 		const sheet = new CSSStyleSheet();

@@ -6,12 +6,12 @@ import type { SessionNumber } from "./numbering.ts";
 import { type Rollup, type RollupRow, rollupOf } from "./session-rollup.tsx";
 
 /** What the model reads of a Selection row. */
-export type ModelRow = RollupRow & Pick<SelectionRow<WorkspaceId>, "row" | "kind" | "name" | "parent">;
+export type ModelRow = RollupRow & Pick<SelectionRow<WorkspaceId>, "row" | "kind" | "parent">;
 
 /** The live sessions, and each project's rollup over the sessions anywhere below it (`undefined`: it has none). */
 export type RailTweaks = {
 	readonly sessions: readonly ModelRow[];
-	readonly projects: ReadonlyMap<WorkspaceId, { readonly name: string; readonly rollup: Rollup | undefined }>;
+	readonly projects: ReadonlyMap<WorkspaceId, { readonly parent: WorkspaceId; readonly rollup: Rollup | undefined }>;
 };
 
 const isSession = (kind: KindName) => kind === SessionWorkspace.name;
@@ -31,7 +31,9 @@ export function tweaksOf(rows: readonly ModelRow[]): RailTweaks {
 	}
 	return {
 		sessions,
-		projects: new Map([...projects].map(([id, { name }]) => [id, { name, rollup: rollupOf(below.get(id) ?? []) }])),
+		projects: new Map(
+			[...projects].map(([id, { parent }]) => [id, { parent, rollup: rollupOf(below.get(id) ?? []) }]),
+		),
 	};
 }
 
@@ -44,7 +46,7 @@ export function emptyLastCss({ projects }: RailTweaks): string {
 	return `[data-coding-places] :is(${items}){order:100000!important}`;
 }
 
-/** The style rules drawing each session's number at the start of its row, in the tree and in Pinned. */
+/** The style rules drawing each session's number at the left of its row, in the tree and in Pinned. */
 export function numbersCss(numbers: readonly SessionNumber[]): string {
 	return numbers
 		.map(({ session, number }) => {

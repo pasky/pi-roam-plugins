@@ -1,5 +1,5 @@
-// The session numbers' rules: a session keeps its number while it lives, a new one takes the lowest free; and which
-// sessions typing in the jump list shows or goes to.
+// The session numbers' rules: a session keeps its number while it lives, a new one takes the lowest free; and
+// which number typed digits mean.
 
 import { int, obj, SessionId, type Static } from "@earendil-works/pi-roam/v1";
 
@@ -25,28 +25,16 @@ export function renumbered(numbers: readonly SessionNumber[], live: readonly Ses
 	return kept;
 }
 
-/** What typing `query` in the jump list shows, and the session it goes to at once, if any. */
-export type Jump<T> = { readonly shown: readonly T[]; readonly go: T | undefined };
+/** The digits typed so far as they stand after another, and the number they go to at once, if any. */
+export type Typed = { readonly digits: string; readonly go: number | undefined };
 
 /**
- * Digits pick by number: the sessions whose number starts with them, lowest first, so Enter takes an exact one; one that
- * no longer number starts with goes at once (15 waits for no more while there is no 150). Other text filters by name.
+ * `digit` typed after `before`, among `numbers`: goes to a number once no longer one starts with it (1 waits while there
+ * is a 15). Digits no number starts with start over from the last one typed.
  */
-export function jumpOf<T extends { readonly number: number; readonly name: string; readonly place: string }>(
-	entries: readonly T[],
-	query: string,
-): Jump<T> {
-	const typed = query.trim().toLowerCase();
-	const sorted = [...entries].sort((a, b) => a.number - b.number);
-	if (!/^\d+$/.test(typed)) {
-		const words = typed.split(/\s+/);
-		const matches = ({ name, place }: T) => {
-			const text = `${name} ${place}`.toLowerCase();
-			return words.every((word) => text.includes(word));
-		};
-		return { shown: sorted.filter(matches), go: undefined };
-	}
-	const shown = sorted.filter(({ number }) => String(number).startsWith(typed));
-	const only = shown.length === 1 ? shown[0] : undefined;
-	return { shown, go: only !== undefined && String(only.number) === typed ? only : undefined };
+export function typedNumber(numbers: readonly number[], before: string, digit: string): Typed {
+	const starting = (digits: string) => numbers.filter((number) => String(number).startsWith(digits));
+	const digits = [before + digit, digit].find((each) => starting(each).length > 0) ?? "";
+	const left = starting(digits);
+	return { digits, go: digits !== "" && left.length === 1 && String(left[0]) === digits ? left[0] : undefined };
 }

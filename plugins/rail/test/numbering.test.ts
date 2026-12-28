@@ -1,10 +1,10 @@
-// The numbering's and the jump list's rules.
+// The numbering's and the typed digits' rules.
 
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { ids } from "@earendil-works/pi-roam/v1/testing";
-import { jumpOf, renumbered } from "../numbering.ts";
+import { renumbered, typedNumber } from "../numbering.ts";
 
 const [a, b, c, d] = ["a", "b", "c", "d"].map((id) => ids.session(id)) as [SessionId, SessionId, SessionId, SessionId];
 
@@ -21,20 +21,12 @@ it("keeps live sessions' numbers and gives a new one the lowest free", () => {
 	]);
 });
 
-it("goes to a number at once unless a longer one starts with it, and filters by words otherwise", () => {
-	const entries = [15, 1, 2, 33].map((number) => ({
-		number,
-		name: `Task ${number}`,
-		place: number === 2 ? "japan" : "",
-	}));
-	const says = (query: string) => {
-		const { shown, go } = jumpOf(entries, query);
-		return { shown: shown.map(({ number }) => number), go: go?.number };
-	};
-	assert.deepEqual(says(""), { shown: [1, 2, 15, 33], go: undefined });
-	assert.deepEqual(says("1"), { shown: [1, 15], go: undefined });
-	assert.deepEqual(says("15"), { shown: [15], go: 15 });
-	assert.deepEqual(says("2"), { shown: [2], go: 2 });
-	assert.deepEqual(says("3"), { shown: [33], go: undefined });
-	assert.deepEqual(says("jap task"), { shown: [2], go: undefined });
+it("goes to a typed number at once unless a longer one starts with it, and starts over from a digit that fits none", () => {
+	const numbers = [15, 1, 2, 33];
+	assert.deepEqual(typedNumber(numbers, "", "2"), { digits: "2", go: 2 });
+	assert.deepEqual(typedNumber(numbers, "", "1"), { digits: "1", go: undefined });
+	assert.deepEqual(typedNumber(numbers, "1", "5"), { digits: "15", go: 15 });
+	assert.deepEqual(typedNumber(numbers, "", "3"), { digits: "3", go: undefined });
+	assert.deepEqual(typedNumber(numbers, "3", "2"), { digits: "2", go: 2 });
+	assert.deepEqual(typedNumber(numbers, "1", "9"), { digits: "", go: undefined });
 });

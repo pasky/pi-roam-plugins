@@ -4,8 +4,8 @@ import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { command, pageHold } from "@earendil-works/pi-roam/v1/web";
 import { CodingRailRows } from "@earendil-works/pi-roam/v1/web/coding";
-import { RailHold } from "./hold.tsx";
-import { JumpToSession } from "./jump.tsx";
+import { RailHold } from "./hold.ts";
+import { JumpToSession } from "./jump.ts";
 import { messages } from "./messages.ts";
 import { ProjectAge, ProjectMark } from "./project-row.tsx";
 
