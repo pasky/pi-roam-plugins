@@ -30,6 +30,15 @@
 	--semantic-dimension-size-max-width-text: 70rem;
 }
 
+/*
+ * Chat input at most 5 lines tall (Elanor's default is 10), scrolling past that, so a long draft doesn't cover the
+ * transcript. Elanor sets the row count inline, hence `!important`. The start screen has no transcript to cover.
+ */
+[data-composer-field] [style*="--composer-prompt-max-rows"]:not([data-coding-start-composer] *) {
+	/* biome-ignore lint/complexity/noImportantStyles: overrides Elanor's inline style */
+	--composer-prompt-max-rows: 5 !important;
+}
+
 /* Base typography (light-mode optical tuning; dark mode overrides weights and colors below). */
 :root[data-pasky-mono-prose="on"] [data-transcript-markdown] {
 	--semantic-typography-prose-primary-font-family: var(--semantic-font-family-code);
