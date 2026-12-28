@@ -28,8 +28,8 @@
 :root[data-pasky-margin-timestamps="on"] [data-pasky-times] > [data-pasky-at]::before {
 	content: attr(data-pasky-at) / "";
 	position: absolute;
-	/* In the size of the text (mono-prose's), centred on the row's first line. */
-	inset-block-start: calc(var(--semantic-dimension-space-gap-small) + 20.5px - 0.75em);
+	/* In the size of the text (mono-prose's), on the baseline of an answer's first line. */
+	inset-block-start: calc(var(--semantic-dimension-space-gap-small) + 20px - 0.75em);
 	/* Ends where the hover fill of the row's line begins, 16px before the text. */
 	inset-inline-end: calc(100% - var(--transcript-column-padding, 0px) + 20px);
 	color: var(--semantic-color-text-secondary);
@@ -44,7 +44,7 @@
 :root[data-pasky-quiet-work="on"]
 	[data-pasky-times]
 	> [data-pasky-at]:has([data-transcript-step-row]):has(+ [data-row-key] [data-inline-call])::before {
-	translate: 0 -3.5px;
+	margin-block-start: -3.125px;
 }
 
 /* A slim margin: hours and minutes. */
