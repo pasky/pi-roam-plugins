@@ -7,10 +7,13 @@
 
 import {
 	type Api,
+	allow,
 	BACKGROUND_CONTEXT,
 	type Context,
+	constant,
 	contribute,
 	defineFacet,
+	deny,
 	type KindName,
 	type Model,
 	type NativeWatchable,
@@ -57,6 +60,7 @@ import {
 	SessionSummaryConfig,
 	SessionSummaryControl,
 	SessionSummaryState,
+	SummaryModel,
 	type SummarySettings,
 	type SummaryStatus,
 } from "./contract.ts";
@@ -84,10 +88,11 @@ type SummaryController = {
 	readonly lastError: NativeWatchable<string>;
 	update(force: boolean, ctx: Context): Promise<SummaryStatus>;
 	reset(ctx: Context): Promise<SummaryStatus>;
+	ask(system: string, prompt: string, ctx: Context): Promise<string>;
 };
 
 const SummaryService = sessionSummaryPlugin.registry<SummaryController, SummaryController | undefined>("service", {
-	version: 1,
+	version: 2,
 });
 
 const NEEDS_MODEL_CODE = "pi.providers.needs-model";
@@ -111,6 +116,7 @@ export default defineFacet((host) => {
 		const pending = own.writable(false);
 		const resolvedModel = own.writable("");
 		const lastError = own.writable("");
+		const providersHeld = own.writable(false);
 
 		own.contribute(WorkerBusy, busy);
 
@@ -207,6 +213,7 @@ export default defineFacet((host) => {
 
 		thingHarness(own, ModelProvider, (things, objects) => {
 			usableProviders = things.filter((held) => held.granted.has("use"));
+			providersHeld.set(usableProviders.length > 0);
 			readWorkspaceName = () => objects.here.info.value.name;
 			refreshResolvedModelPreview();
 			return {};
@@ -246,6 +253,123 @@ export default defineFacet((host) => {
 				}
 			}
 			return next;
+		};
+
+		/** One question to one model: its answer's text, or why there is none and whether to ask no other model. */
+		const askOne = async (
+			candidate: ReturnType<typeof selectSummaryCandidates>[number],
+			system: string,
+			prompt: string,
+			ctx: Context,
+			onUsage?: (usage: Parameters<typeof addUsage>[1], model: string) => void,
+		): Promise<{ readonly text: string } | { readonly failure: string; readonly stop: boolean }> => {
+			const no = (failure: string, stop: boolean) => ({ failure, stop });
+			/** The model isn't asked again during this worker's life, unless it is the one the settings name. */
+			const reject = (failure: string, stop = candidate.explicit) => {
+				if (!candidate.explicit) rejectedModels.add(candidateKey(candidate.providerId, candidate.modelId));
+				return no(failure, stop);
+			};
+			const held = usableProviders.find((h) => h.thing === candidate.providerId);
+			const authorize = held?.ref.authorize;
+			if (held === undefined || authorize === undefined) return no("Provider unavailable", false);
+
+			const workerModels = withTicks(modelsRef, "worker");
+			if (workerModels === undefined) {
+				return no("SessionModels worker access unavailable", true);
+			}
+			let def: Model<Api>;
+			try {
+				def = (await workerModels.definition(
+					{ provider: candidate.providerId, model: candidate.modelId },
+					ctx,
+				)) as Model<Api>;
+			} catch (err) {
+				return reject(extractErrorCode(err instanceof Error ? err.message : String(err)), false);
+			}
+
+			const deadline = AbortSignal.timeout(LLM_TIMEOUT_MS);
+			const combinedSignal = ctx.abortSignal === undefined ? deadline : AbortSignal.any([ctx.abortSignal, deadline]);
+			const callCtx = withAbortSignal(combinedSignal, BACKGROUND_CONTEXT);
+
+			let auth: Awaited<ReturnType<typeof authorize>>;
+			try {
+				auth = await authorize({}, callCtx);
+			} catch (err) {
+				if (err instanceof PluginError && err.code === NEEDS_MODEL_CODE) {
+					return reject("Provider uses custom config (needs bound auth)");
+				}
+				return reject(extractErrorCode(err instanceof Error ? err.message : String(err)));
+			}
+
+			const piProvider = await resolveProviderCode(held.kind);
+			if (piProvider === undefined) {
+				return reject(`Missing provider code for ${held.kind}`, false);
+			}
+
+			const sentModel: Model<Api> = {
+				...def,
+				provider: piProvider.id,
+				baseUrl: auth.auth.baseUrl ?? def.baseUrl,
+			};
+			const mergedHeaders = sanitizeHeaders(mergeHeaders(def.headers, auth.auth.headers));
+			const level = clampThinkingLevel(sentModel, "minimal");
+			const streamTarget = streamForApi(piProvider, sentModel.api);
+
+			let response: Awaited<ReturnType<ReturnType<typeof streamTarget.streamSimple>["result"]>>;
+			try {
+				const transcript = normalizeContext({
+					systemPrompt: system,
+					messages: [
+						{
+							role: "user",
+							content: [{ type: "text", text: prompt }],
+							timestamp: Date.now(),
+						},
+					],
+				});
+				const stream = streamTarget.streamSimple(sentModel, transcript, {
+					apiKey: auth.auth.apiKey,
+					...(mergedHeaders === undefined ? {} : { headers: mergedHeaders }),
+					...(auth.env === undefined ? {} : { env: auth.env }),
+					maxTokens: currentSettings().maxTokens,
+					cacheRetention: "none",
+					...(level === "off" ? {} : { reasoning: level }),
+					signal: combinedSignal,
+				});
+				response = await stream.result();
+			} catch (err) {
+				return reject(extractErrorCode(err instanceof Error ? err.message : String(err)));
+			}
+
+			// Accumulate usage & cost even if the response later has an error or empty text.
+			onUsage?.(response.usage, candidate.displayName);
+
+			if (response.stopReason === "error") {
+				return reject(extractErrorCode(response.errorMessage ?? "provider error"));
+			}
+
+			const text = response.content
+				.filter((block): block is { type: "text"; text: string } => block.type === "text")
+				.map((block) => block.text)
+				.join(" ");
+			return { text };
+		};
+
+		/** Asks the summary model a question of another plugin's. */
+		const ask = async (system: string, prompt: string, ctx: Context): Promise<string> => {
+			await until(modelsRef.state, (state) => state.kind === "live", ctx);
+			await until(providersHeld, (held) => held, ctx);
+			const candidates = selectSummaryCandidates(
+				await buildAvailableProviders(ctx),
+				currentSettings(),
+				rejectedModels,
+			);
+			for (const candidate of candidates.slice(0, MAX_FALLBACK_ATTEMPTS)) {
+				const answer = await askOne(candidate, system, prompt, ctx);
+				if ("text" in answer) return answer.text;
+				if (answer.stop) break;
+			}
+			return "";
 		};
 
 		const runSummary = async (force: boolean, ctx: Context): Promise<SummaryStatus> => {
@@ -294,118 +418,16 @@ export default defineFacet((host) => {
 
 			for (let i = 0; i < limit; i++) {
 				const candidate = candidates[i]!;
-				const held = usableProviders.find((h) => h.thing === candidate.providerId);
-				const authorize = held?.ref.authorize;
-				if (held === undefined || authorize === undefined) continue;
-
+				const answer = await askOne(candidate, SUMMARY_SYSTEM_PROMPT, prompt, ctx, (usage, model) => {
+					status = addUsage(status, usage, model);
+				});
+				if ("failure" in answer) {
+					lastFailure = answer.failure;
+					if (answer.stop) break;
+					continue;
+				}
 				resolvedModel.set(candidate.displayName);
-
-				const workerModels = withTicks(modelsRef, "worker");
-				if (workerModels === undefined) {
-					lastFailure = "SessionModels worker access unavailable";
-					break;
-				}
-				let def: Model<Api>;
-				try {
-					def = (await workerModels.definition(
-						{ provider: candidate.providerId, model: candidate.modelId },
-						ctx,
-					)) as Model<Api>;
-				} catch (err) {
-					lastFailure = extractErrorCode(err instanceof Error ? err.message : String(err));
-					if (!candidate.explicit) rejectedModels.add(candidateKey(candidate.providerId, candidate.modelId));
-					continue;
-				}
-
-				const deadline = AbortSignal.timeout(LLM_TIMEOUT_MS);
-				const combinedSignal =
-					ctx.abortSignal === undefined ? deadline : AbortSignal.any([ctx.abortSignal, deadline]);
-				const callCtx = withAbortSignal(combinedSignal, BACKGROUND_CONTEXT);
-
-				let auth: Awaited<ReturnType<typeof authorize>>;
-				try {
-					auth = await authorize({}, callCtx);
-				} catch (err) {
-					if (err instanceof PluginError && err.code === NEEDS_MODEL_CODE) {
-						lastFailure = "Provider uses custom config (needs bound auth)";
-						if (!candidate.explicit) {
-							rejectedModels.add(candidateKey(candidate.providerId, candidate.modelId));
-							continue;
-						}
-						break;
-					}
-					lastFailure = extractErrorCode(err instanceof Error ? err.message : String(err));
-					if (!candidate.explicit) {
-						rejectedModels.add(candidateKey(candidate.providerId, candidate.modelId));
-						continue;
-					}
-					break;
-				}
-
-				const piProvider = await resolveProviderCode(held.kind);
-				if (piProvider === undefined) {
-					lastFailure = `Missing provider code for ${held.kind}`;
-					if (!candidate.explicit) rejectedModels.add(candidateKey(candidate.providerId, candidate.modelId));
-					continue;
-				}
-
-				const sentModel: Model<Api> = {
-					...def,
-					provider: piProvider.id,
-					baseUrl: auth.auth.baseUrl ?? def.baseUrl,
-				};
-				const mergedHeaders = sanitizeHeaders(mergeHeaders(def.headers, auth.auth.headers));
-				const level = clampThinkingLevel(sentModel, "minimal");
-				const streamTarget = streamForApi(piProvider, sentModel.api);
-
-				let response: Awaited<ReturnType<ReturnType<typeof streamTarget.streamSimple>["result"]>>;
-				try {
-					const transcript = normalizeContext({
-						systemPrompt: SUMMARY_SYSTEM_PROMPT,
-						messages: [
-							{
-								role: "user",
-								content: [{ type: "text", text: prompt }],
-								timestamp: Date.now(),
-							},
-						],
-					});
-					const stream = streamTarget.streamSimple(sentModel, transcript, {
-						apiKey: auth.auth.apiKey,
-						...(mergedHeaders === undefined ? {} : { headers: mergedHeaders }),
-						...(auth.env === undefined ? {} : { env: auth.env }),
-						maxTokens: config.maxTokens,
-						cacheRetention: "none",
-						...(level === "off" ? {} : { reasoning: level }),
-						signal: combinedSignal,
-					});
-					response = await stream.result();
-				} catch (err) {
-					lastFailure = extractErrorCode(err instanceof Error ? err.message : String(err));
-					if (!candidate.explicit) {
-						rejectedModels.add(candidateKey(candidate.providerId, candidate.modelId));
-						continue;
-					}
-					break;
-				}
-
-				// Accumulate usage & cost even if the response later has an error or empty text.
-				status = addUsage(status, response.usage, candidate.displayName);
-
-				if (response.stopReason === "error") {
-					lastFailure = extractErrorCode(response.errorMessage ?? "provider error");
-					if (!candidate.explicit) {
-						rejectedModels.add(candidateKey(candidate.providerId, candidate.modelId));
-						continue;
-					}
-					break;
-				}
-
-				const rawText = response.content
-					.filter((block): block is { type: "text"; text: string } => block.type === "text")
-					.map((block) => block.text)
-					.join(" ");
-				const summary = sanitizeSummary(rawText);
+				const summary = sanitizeSummary(answer.text);
 				if (summary === "") {
 					lastFailure = "Empty summary response";
 					continue;
@@ -530,6 +552,7 @@ export default defineFacet((host) => {
 			lastError,
 			update: executeUpdate,
 			reset: executeReset,
+			ask,
 		});
 	});
 
@@ -562,6 +585,21 @@ export default defineFacet((host) => {
 			};
 		},
 		{ admit: admitBySessionAccess(SessionSummaryControl) },
+	);
+
+	host.serve(
+		SummaryModel,
+		(_params, _principal, _admitted, self) => {
+			const service = self.registry(SummaryService);
+			return {
+				ask: async ({ system, prompt }, ctx) =>
+					(await until(service, (found) => found !== undefined, ctx))!.ask(system, prompt, ctx),
+			};
+		},
+		{
+			admit: (_params, { kind }) =>
+				constant(kind === "server" ? allow({}) : deny("session-summary: the server only")),
+		},
 	);
 });
 

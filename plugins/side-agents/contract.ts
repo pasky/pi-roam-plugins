@@ -23,6 +23,7 @@ import {
 	obj,
 	oneOf,
 	opt,
+	plugin,
 	Server,
 	Session,
 	SessionId,
@@ -61,8 +62,7 @@ export const SideAgentRunState = oneOf("idle", "busy", "failed", "stopped", "arc
 /** Live run state of a side-agent session (see `SideAgentRunState`). */
 export type SideAgentRunState = Static<typeof SideAgentRunState>;
 
-/** Persisted record of one side-agent session. */
-export const SideAgentRecord = obj({
+const RECORD_FIELDS = {
 	session: SessionId,
 	agentId: str({ min: 1, max: 120 }),
 	parentSession: union([SessionId, nul()]),
@@ -76,9 +76,17 @@ export const SideAgentRecord = obj({
 	worktreePath: str({ min: 1 }),
 	branch: str({ min: 1 }),
 	archived: bool(),
+	createdAt: EpochMs,
+};
+
+/** The record as the store's first version has it. */
+export const SideAgentRecordV1 = obj(RECORD_FIELDS);
+
+/** Persisted record of one side-agent session. */
+export const SideAgentRecord = obj({
+	...RECORD_FIELDS,
 	/** `.pi/side-agent-start.sh` has yet to succeed in the worktree: the session's worker runs it before the next turn. */
 	unprepared: opt(bool()),
-	createdAt: EpochMs,
 });
 
 /** Persisted record of one side-agent session (see `SideAgentRecord`). */
@@ -231,12 +239,6 @@ export const LockScanResult = obj({
 /** Result of scanning worktree locks (see `LockScanResult`). */
 export type LockScanResult = Static<typeof LockScanResult>;
 
-/** Result of `place` on `SideAgentWorker`: `error` when the session should have a worktree and got none. */
-export const PlaceResult = obj({ record: union([SideAgentRecord, nul()]), error: opt(str()) });
-
-/** Result of `place` (see `PlaceResult`). */
-export type PlaceResult = Static<typeof PlaceResult>;
-
 /** A project whose worktree pool holds free worktrees that cannot be reused because of uncommitted files. */
 export const DirtyPool = obj({ workspace: WorkspaceId, worktrees: arr(str()) });
 
@@ -366,7 +368,7 @@ export const SideAgentWorker = sideAgentsPlugin.remote("worker", {
 		 */
 		place: method(
 			obj({ location: union([obj({ machine: MachineId, folder: str({ min: 1 }) }), nul()]) }),
-			PlaceResult,
+			union([SideAgentRecord, nul()]),
 		),
 		/** Runs `.pi/side-agent-start.sh` unless it succeeded in this worktree already; answers what went wrong. */
 		prepare: method(obj({}), obj({ error: opt(str()) })),
@@ -386,4 +388,13 @@ export const SideAgentInspect = sideAgentsPlugin.remote("inspect", {
 	methods: {
 		tail: method(obj({ entries: opt(int({ min: 1, max: 50 })) }), TailResult),
 	},
+});
+
+/** Session-summary's model, to name a task: a copy of `SummaryModel` in `plugins/session-summary/contract.ts`. */
+export const SummaryModel = plugin("pasky.session-summary").remote("model", {
+	version: 1,
+	params: { session: SessionId },
+	hostAddress: ({ session }) => Session({ session }),
+	admission: obj({}),
+	methods: { ask: method(obj({ system: str(), prompt: str() }), str()) },
 });

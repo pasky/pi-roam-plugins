@@ -27,6 +27,7 @@ import {
 	deny,
 	type EpochMs,
 	eq,
+	evolveTable,
 	forbidden,
 	idOf,
 	invalid,
@@ -90,7 +91,6 @@ import {
 	DirtyPool,
 	type ListResult,
 	MAX_AGENT_DEPTH,
-	type PlaceResult,
 	type RunEndReport,
 	type SendResult,
 	SIDE_AGENT_SWITCHES,
@@ -98,6 +98,7 @@ import {
 	type SideAgentInfo,
 	SideAgentInspect,
 	SideAgentRecord,
+	SideAgentRecordV1,
 	type SideAgentRunState,
 	SideAgentSessions,
 	type SideAgentToolsId,
@@ -107,6 +108,7 @@ import {
 	type StatusEvent,
 	type StatusResult,
 	type StopResult,
+	SummaryModel,
 } from "./contract.ts";
 import { sideAgentsPlugin } from "./plugin.ts";
 import { Switches } from "./switches.ts";
@@ -126,6 +128,9 @@ const KNOWN_SWITCHES = [...SIDE_AGENT_SWITCHES, MANAGE] as const;
 const inKindOrder = (names: readonly string[]) => KNOWN_SWITCHES.filter((name) => names.includes(name));
 
 const HINT_TTL_MS = 30_000;
+const NAME_TIMEOUT_MS = 5_000;
+const NAME_PROMPT =
+	"Generate a 2-3 word kebab-case slug summarizing the given task. Reply with ONLY the slug, nothing else. Examples: fix-auth-leak, add-retry-logic, update-readme";
 const STATUS_INSPECT_TIMEOUT_MS = 5_000;
 const DEFAULT_STATUS_ENTRIES = 3;
 const MAX_ERROR_TAIL_CHARS = 1_000;
@@ -245,16 +250,19 @@ function formatRunEndReport(record: SideAgentRecord, report: RunEndReport): stri
 }
 
 /** Chord SQLite table of tracked side-agent sessions. */
-const AgentsTable = sideAgentsPlugin.table("agents", {
-	version: 1,
-	columns: {
-		session: SessionId,
-		record: json(SideAgentRecord, { version: 1 }),
-		/** The record's own, for the query of the active ones. */
-		archived: bool({ default: false }),
-	},
-	key: ["session"],
-});
+const AgentsTable = evolveTable(
+	sideAgentsPlugin.table("agents", {
+		version: 1,
+		columns: { session: SessionId, record: json(SideAgentRecordV1, { version: 1 }) },
+		key: ["session"],
+	}),
+	(t) =>
+		t
+			.json("record", json(SideAgentRecord, { version: 2, migrate: (old) => old as SideAgentRecord }))
+			// The record's own `archived`, for the query of the active ones.
+			.add("archived", bool({ default: false }))
+			.rows(({ record }) => ({ archived: record.archived })),
+);
 
 /** Chord SQLite table of each project's worktrees that its last allocation or scan found unusable (`DirtyPool`). */
 const DirtyTable = sideAgentsPlugin.table("dirty", {
@@ -287,9 +295,7 @@ export const SideAgentStore = sideAgentsPlugin.local("store", {
 		putAgent: method(obj({ record: SideAgentRecord }), SideAgentRecord),
 		removeAgent: method(obj({ session: SessionId })),
 		/** Changes the fields given of a record that is still there. */
-		change: method(
-			obj({ session: SessionId, archived: opt(bool()), unprepared: opt(bool()), worktreePath: opt(str()) }),
-		),
+		change: method(obj({ session: SessionId, archived: opt(bool()), unprepared: opt(bool()) })),
 		setDirty: method(DirtyPool),
 		getToggle: method(obj({ key: str() }), obj({ enabled: bool() })),
 		setToggle: method(obj({ key: str(), enabled: bool() }), obj({ enabled: bool() })),
@@ -1116,7 +1122,6 @@ export default defineFacet((host, self) => {
 						machineHost.env,
 						{
 							mainRepoRoot: rec.repoRoot,
-							originalWorktreePath: rec.worktreePath,
 							branch: rec.branch,
 							agentId: rec.agentId,
 							session,
@@ -1129,15 +1134,32 @@ export default defineFacet((host, self) => {
 						},
 						root,
 					);
-					const { worktreePath } = restored;
-					const moved = worktreePath !== rec.worktreePath;
-					if (moved) await moveSessionLocation(session, { machine: rec.machine, folder: worktreePath }, root);
-					const record = { ...rec, worktreePath, archived: false, unprepared: moved || rec.unprepared === true };
+					const { worktreePath, fresh, dirty } = restored;
+					await moveSessionLocation(session, { machine: rec.machine, folder: worktreePath }, root);
+					const record = { ...rec, worktreePath, archived: false, unprepared: fresh || rec.unprepared === true };
 					await store.putAgent({ record }, root);
-					if (restored.dirty !== undefined)
-						await store.setDirty({ workspace: rec.workspace, worktrees: [...restored.dirty] }, root);
+					if (dirty !== undefined) await store.setDirty({ workspace: rec.workspace, worktrees: [...dirty] }, root);
 					return record;
 				});
+
+			/** Asks session-summary's model for a short name of `task`; `""` without one (or without that plugin) in time. */
+			const nameTask = async (task: string, root: Ctx<PiRoamPrincipal>): Promise<string> => {
+				if (task === "") return "";
+				try {
+					return await withTimeout(runtime.value.host, root, NAME_TIMEOUT_MS, async (bounded) => {
+						const model = await bounded.get(SummaryModel, { session });
+						try {
+							const answer = await model.ask({ system: NAME_PROMPT, prompt: task }, bounded);
+							return (answer.toLowerCase().match(/[a-z0-9]+/g) ?? []).slice(0, 3).join("-");
+						} finally {
+							model.release();
+						}
+					});
+				} catch (error) {
+					reportError(`side-agents: no model named ${session}`, error, root);
+					return "";
+				}
+			};
 
 			/** Makes a session started with the Side agent toggle on a side agent; `null`: it wasn't. */
 			const provision = async (
@@ -1187,7 +1209,8 @@ export default defineFacet((host, self) => {
 
 				const standIn = live.name === "" || live.name === "Session" || live.name === "New session";
 				const typed = enabledPerson === undefined ? undefined : takePendingHint(enabledPerson, parentWorkspace);
-				const hint = firstWords(typed ?? (standIn ? "" : live.name)) || "task";
+				const task = typed ?? (standIn ? "" : live.name);
+				const hint = (await nameTask(task, root)) || firstWords(task) || "task";
 
 				return withRepoLock(`${machine}:${repo.mainRepoRoot}`, async () => {
 					// Double-check inside lock in case a concurrent call already provisioned.
@@ -1241,18 +1264,20 @@ export default defineFacet((host, self) => {
 			};
 
 			return {
-				place: async ({ location }, ctx): Promise<PlaceResult> =>
+				place: ({ location }, ctx) =>
 					runtime.value.host.root(async (root) => {
 						const existing = await readOneRecord(session, root);
-						if (existing !== null && !existing.archived) return { record: existing };
+						if (existing !== null && !existing.archived) return existing;
 						try {
-							if (existing !== null) return { record: await restore(existing, root) };
-							if (location === null || notSideAgents.has(session)) return { record: null };
-							return { record: await provision(location, root) };
+							if (existing !== null) return await restore(existing, root);
+							if (location === null || notSideAgents.has(session)) return null;
+							return await provision(location, root);
 						} catch (error) {
-							if (existing === null && !owedWorktree.has(session)) throw error;
 							reportError(`side-agents: no worktree for ${session}`, error, root);
-							return { record: existing, error: error instanceof Error ? error.message : String(error) };
+							throw new PluginError(
+								sideAgentsPlugin.id("no-worktree"),
+								error instanceof Error ? error.message : String(error),
+							);
 						}
 					}, ctx),
 
@@ -1345,6 +1370,8 @@ export default defineFacet((host, self) => {
 						const store = await root.get(SideAgentStore, {});
 						await store.change({ session: rec.session, archived: true }, root);
 						try {
+							// A start script under way still writes there.
+							await startScripts.get(rec.session)?.catch(() => {});
 							const machineHost = await reachHostOrThrow(connections.value, rec.workspace, rec.machine, root);
 							await releaseWorktreeLock(machineHost.env, rec.worktreePath, rec.session, root);
 						} catch (error) {
@@ -1418,9 +1445,6 @@ export default defineFacet((host, self) => {
 				}
 			};
 
-			// Rows written before the `archived` column have its default.
-			for (const record of await storeRef.listAll({}, ctx))
-				if (record.archived) await storeRef.putAgent({ record }, ctx);
 			const listWatch = await activeAgents.watch(ctx);
 			try {
 				listWatch.start(async (call) => {

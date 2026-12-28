@@ -66,7 +66,7 @@ test("slugifyAgentHint, deduplicateAgentId, and slot naming", () => {
 	assert.equal(slugifyAgentHint("side-agent/My_Feature"), "my-feature");
 	assert.equal(slugifyAgentHint("   !!!   "), "task");
 	assert.equal(slugifyAgentHint("a".repeat(80)).length, 48);
-	assert.equal(slugifyAgentHint(firstWords("side-agent: why — are manually spawned\nmore")), "side-agent-why-are");
+	assert.equal(firstWords("It's the weekly workflow, can you fix it?"), "weekly-workflow-fix");
 	assert.equal(firstWords("  — \n"), "");
 
 	const taken = new Set(["fix-auth", "fix-auth-2"]);
@@ -264,7 +264,6 @@ test("worktree allocation, reuse, lock ownership, dirty skip, parent protection,
 			env,
 			{
 				mainRepoRoot: repo,
-				originalWorktreePath: a1.worktreePath,
 				branch: "side-agent/fix-auth",
 				agentId: "fix-auth",
 				session: s1,
@@ -277,7 +276,7 @@ test("worktree allocation, reuse, lock ownership, dirty skip, parent protection,
 			},
 			ctx,
 		);
-		assert.equal(restored.movedFrom, a1.worktreePath);
+		assert.equal(restored.fresh, true);
 		assert.equal(restored.worktreePath, a2.worktreePath);
 		assert.ok(existsSync(join(restored.worktreePath, "feature.txt")));
 
@@ -445,7 +444,6 @@ test("never deletes an existing directory, and restores no agent into a checkout
 					...common,
 					...none,
 					mainRepoRoot: repo,
-					originalWorktreePath: join(repo, "..", slotDirName("demo", 7)),
 					branch: "side-agent/mine",
 					agentId: "mine",
 					parentRepo: repo,

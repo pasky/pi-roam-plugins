@@ -563,30 +563,24 @@ export default defineFacet((host) => {
 		 */
 		const place = (context: Context): Promise<void> => {
 			const run = async (shared: Context) => {
-				try {
-					const current = await until(settings, (v) => v !== undefined, shared);
-					if (!current?.known || current.ended) return;
-					const res = await onServer((remote, ctx) => remote.place({ location: current.location }, ctx), shared);
-					cachedRecord = res.record;
-					failure = res.error;
-				} catch (error) {
-					reportError("side-agents: asking for this session's worktree failed", error, BACKGROUND_CONTEXT);
-					// No answer is not a "no": the next call asks again.
-					placed = undefined;
-					prepared = undefined;
-				}
+				const current = await until(settings, (v) => v !== undefined, shared);
+				if (!current?.known || current.ended) return;
+				cachedRecord = await onServer((remote, ctx) => remote.place({ location: current.location }, ctx), shared);
 			};
-			placed ??= run(uncancelled(context));
+			placed ??= run(uncancelled(context)).catch((error: unknown) => {
+				placed = undefined;
+				throw error;
+			});
 			return awaitWithContext(placed, context);
 		};
 
 		/** Waits, as long as it takes, until the worktree is there and its start script ran. */
 		const setUp = (context: Context): Promise<void> => {
 			const run = async (shared: Context) => {
-				await place(shared);
-				if (failure !== undefined || cachedRecord?.unprepared !== true) return;
 				try {
-					failure = (await onServer((remote, ctx) => remote.prepare({}, ctx), shared)).error;
+					await place(shared);
+					if (cachedRecord?.unprepared === true)
+						failure = (await onServer((remote, ctx) => remote.prepare({}, ctx), shared)).error;
 				} catch (error) {
 					failure = error instanceof Error ? error.message : String(error);
 				}
@@ -624,9 +618,10 @@ export default defineFacet((host) => {
 							try {
 								if (failure !== undefined) {
 									failure = undefined;
-									placed = undefined;
 									prepared = undefined;
 								}
+								// The plugin was reloaded during the run's last answer: the record is asked for anew.
+								else await place(context);
 								const record = cachedRecord;
 								if (record === null || record.parentSession === null) return;
 

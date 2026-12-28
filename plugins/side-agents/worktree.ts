@@ -63,9 +63,8 @@ export type AllocatedWorktree = {
 /** Result of restoring a worktree for an unarchived side agent. */
 export type RestoredWorktree = {
 	readonly worktreePath: string;
-	readonly branch: string;
-	readonly movedFrom?: string;
-	readonly recreatedBranch?: boolean;
+	/** The branch was checked out anew: the start script has to run again. */
+	readonly fresh: boolean;
 	/** Free worktrees passed over because of uncommitted files; left out when none was looked for. */
 	readonly dirty?: readonly string[];
 };
@@ -99,14 +98,16 @@ export function slugifyAgentHint(input: string): string {
 	return cut.length > 0 ? cut : "task";
 }
 
-/** The first `count` words of a message's first line, as the name hint of a manually started side agent. */
-export function firstWords(message: string, count = 3): string {
-	const line = message.trim().split(/\r?\n/, 1)[0] ?? "";
-	return line
-		.split(/\s+/)
-		.filter((word) => /[a-z0-9]/i.test(word))
-		.slice(0, count)
-		.join(" ");
+/** Words that say nothing about a task: the original's, and what its punctuation split leaves. */
+const FILLER = new Set("a an the to in on at of for and or is it be do with s i we you can please pls".split(" "));
+
+/** The first three words of a message that say something: a manual side agent's name when no model gave one. */
+export function firstWords(message: string): string {
+	const words = message.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+	return words
+		.filter((word) => !FILLER.has(word))
+		.slice(0, 3)
+		.join("-");
 }
 
 /** Choose a unique agent ID by appending `-2`, `-3`, ... against `taken` (all lowercase). */
@@ -672,7 +673,7 @@ export async function runStartScript(
 
 /**
  * Restore a worktree for an unarchived side-agent session:
- * 1. If its original slot still holds `branch` and is unlocked (or locked by this session), resume in place untouched.
+ * 1. If a slot of the pool still holds `branch` and is unlocked (or locked by this session), resume there untouched.
  * 2. Else if `branch` exists in git, allocate a free slot and `git checkout <branch>` (no reset).
  * 3. Else (branch was merged & pruned), recreate `branch` from `mainRepoRoot`'s current HEAD in a free slot.
  */
@@ -680,7 +681,6 @@ export async function restoreWorktree(
 	env: ExecutionEnv,
 	params: {
 		readonly mainRepoRoot: string;
-		readonly originalWorktreePath: string;
 		readonly branch: string;
 		readonly agentId: string;
 		readonly session: SessionId;
@@ -706,29 +706,13 @@ export async function restoreWorktree(
 		startedAt: new Date().toISOString(),
 	};
 
-	// Check if original slot is still untouched on the same branch.
-	const origExists = await env.exists(params.originalWorktreePath, context);
-	if (origExists.ok && origExists.value && !params.protectedWorktreePaths.has(params.originalWorktreePath)) {
-		const existingLock = await readActiveLock(env, params.originalWorktreePath, context);
-		const unlockedOrMine = existingLock === null || existingLock.session === params.session;
-		if (unlockedOrMine) {
-			const curBranch = await git(env, params.originalWorktreePath, ["rev-parse", "--abbrev-ref", "HEAD"], context);
-			if (curBranch.exitCode === 0 && curBranch.stdout.trim() === params.branch) {
-				await replicateSideAgentFiles(env, params.mainRepoRoot, params.originalWorktreePath, context);
-				await writeActiveLock(env, params.originalWorktreePath, lockPayload, context);
-				return { worktreePath: params.originalWorktreePath, branch: params.branch };
-			}
-		}
-	}
-
-	// Need to allocate a free slot (either checking out existing branch or recreating a pruned one).
 	const repo = await resolveRepoContext(env, params.mainRepoRoot, context);
 	if (repo === null) {
 		throw new Error(`Cannot restore side-agent worktree: ${params.mainRepoRoot} is no longer a git repository.`);
 	}
 	const registered = await listRegisteredWorktrees(env, repo.mainRepoRoot, context);
 
-	// Check if the branch is currently checked out in another registered slot that is unlocked (resume in place there!).
+	// The branch is still checked out in an unlocked slot, usually the agent's own: resume in place there.
 	for (const wt of registered) {
 		if (wt.branch === params.branch) {
 			if (
@@ -741,11 +725,7 @@ export async function restoreWorktree(
 			if (existingLock === null || existingLock.session === params.session) {
 				await replicateSideAgentFiles(env, repo.mainRepoRoot, wt.path, context);
 				await writeActiveLock(env, wt.path, lockPayload, context);
-				return {
-					worktreePath: wt.path,
-					branch: params.branch,
-					...(wt.path !== params.originalWorktreePath ? { movedFrom: params.originalWorktreePath } : {}),
-				};
+				return { worktreePath: wt.path, fresh: false };
 			}
 			throw new Error(`Branch ${params.branch} is currently locked by another active session in ${wt.path}.`);
 		}
@@ -759,7 +739,6 @@ export async function restoreWorktree(
 	);
 	const slot = await chooseWorktreeSlot(env, repo, registered, params.protectedWorktreePaths, context);
 	let worktreePath = slot.path;
-	let recreatedBranch = false;
 
 	if (refExists.exitCode === 0) {
 		if (slot.kind === "reuse") {
@@ -774,7 +753,6 @@ export async function restoreWorktree(
 			if (canon.ok) worktreePath = trimTrailingSlash(canon.value);
 		}
 	} else {
-		recreatedBranch = true;
 		if (slot.kind === "reuse") {
 			await git(env, worktreePath, ["merge", "--abort"], context);
 			await git(env, worktreePath, ["rebase", "--abort"], context);
@@ -797,13 +775,7 @@ export async function restoreWorktree(
 	await replicateSideAgentFiles(env, repo.mainRepoRoot, worktreePath, context);
 	await writeActiveLock(env, worktreePath, lockPayload, context);
 
-	return {
-		worktreePath,
-		branch: params.branch,
-		...(worktreePath !== params.originalWorktreePath ? { movedFrom: params.originalWorktreePath } : {}),
-		...(recreatedBranch ? { recreatedBranch: true } : {}),
-		dirty: slot.dirty,
-	};
+	return { worktreePath, fresh: true, dirty: slot.dirty };
 }
 
 /** Inspect all `<repoBasename>-agent-worktree-####` slots on disk and identify orphan `.pi/active.lock` files. */

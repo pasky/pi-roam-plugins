@@ -167,6 +167,18 @@ export const SessionSummaryControl = sessionSummaryPlugin.remote("control", {
 	ticks: { send: { gives: ["update", "reset"] } },
 });
 
+/**
+ * The summary model, for one short question of the server's; `""` when no model answered. `pasky.side-agents` names
+ * tasks with it: its `contract.ts` has a copy of this, as plugins of one repository can't import each other's.
+ */
+export const SummaryModel = sessionSummaryPlugin.remote("model", {
+	version: 1,
+	params: { session: SessionId },
+	hostAddress: ({ session }) => Session({ session }),
+	admission: obj({}),
+	methods: { ask: method(obj({ system: str(), prompt: str() }), str()) },
+});
+
 /** On/off toggle for the below-composer status widget. */
 export type ToggleMode = "off" | "on";
 
