@@ -190,7 +190,8 @@ export type StartScriptResult = Static<typeof StartScriptResult>;
  */
 export const SideAgentToolsKind = sideAgentsPlugin.thing("tools", {
 	implements: AgentTools,
-	version: 1,
+	// Version 2 added `archive` (bump on every member or switch change).
+	version: 2,
 	make: { atLeast: { people: editor, agents: admin } },
 	override: true,
 	state: { disabled: Disabled },
