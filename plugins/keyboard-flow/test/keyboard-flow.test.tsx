@@ -66,7 +66,7 @@ function RealPlainListSession({
 			setRows((current) => [...earlierPage, ...current.filter((r) => r.key !== "edge")]);
 			setHasMore(false);
 			setLoading(false);
-		}, 60);
+		}, 400);
 	};
 
 	return (
@@ -92,7 +92,7 @@ function RealPlainListSession({
 								onEarlier={onEarlier}
 								renderRow={(r) =>
 									r.kind === "edge" ? (
-										<div data-transcript-edge="more" style={{ height: r.height }}>
+										<div data-transcript-edge={loading ? "loading" : "more"} style={{ height: r.height }}>
 											Loading earlier…
 										</div>
 									) : r.kind === "answer" ? (

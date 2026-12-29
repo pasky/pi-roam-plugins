@@ -16,7 +16,7 @@ const INTERACTIVE_SELECTOR = [
 	"[data-composer]",
 	'[contenteditable="true"]',
 	'[contenteditable=""]',
-	"[tabindex]:not([data-pane-body])",
+	"[tabindex]:not([data-pane-body], [data-transcript-scroller])",
 ].join(", ");
 
 /** Finds the element whose `attr` equals `value`, avoiding CSS selector escaping issues. */
@@ -86,6 +86,11 @@ function isDirectlyFocusableEditable(element: HTMLElement): boolean {
 /** Finds the transcript's scroll container inside `scope`. */
 export function findTranscriptScroller(scope: ParentNode): HTMLElement | null {
 	return scope.querySelector<HTMLElement>("[data-transcript-scroller]");
+}
+
+/** Whether the transcript can still show earlier rows: it offers them, or is fetching them. */
+export function hasEarlierRows(scroller: ParentNode): boolean {
+	return scroller.querySelector('[data-transcript-edge="more"], [data-transcript-edge="loading"]') !== null;
 }
 
 /** Scroll delta in pixels for PageUp / PageDown inside the transcript scroller. */

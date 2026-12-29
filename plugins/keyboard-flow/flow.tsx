@@ -17,6 +17,7 @@ import {
 	findTranscriptContainer,
 	findTranscriptPaneBody,
 	findTranscriptScroller,
+	hasEarlierRows,
 	isAutocompleteOpen,
 	isCaretAtEnd,
 	isCaretAtStart,
@@ -309,8 +310,7 @@ export function KeyboardFlowController({ session, conversation }: SideCommandsPr
 				} else if (grew) {
 					idleFrames = 0;
 				} else {
-					const hasMoreEdge = scroller.querySelector('[data-transcript-edge="more"]') !== null;
-					if (!hasMoreEdge) {
+					if (!hasEarlierRows(scroller)) {
 						idleFrames += 1;
 						if (idleFrames >= RESPONSE_SEEK_IDLE_FRAMES) {
 							stop();
@@ -390,10 +390,7 @@ export function KeyboardFlowController({ session, conversation }: SideCommandsPr
 			const remaining = distanceFromBottom(scroller);
 			const jump = pickResponseJump(offsets, remaining, direction);
 			if (jump.kind === "none") {
-				if (
-					direction === "prev" &&
-					(distanceFromTop(scroller) > 2 || scroller.querySelector('[data-transcript-edge="more"]') !== null)
-				) {
+				if (direction === "prev" && (distanceFromTop(scroller) > 2 || hasEarlierRows(scroller))) {
 					seekPreviousResponse(scroller, pane, answers[0]);
 				} else {
 					cancelSteer();
@@ -470,6 +467,28 @@ export function KeyboardFlowController({ session, conversation }: SideCommandsPr
 			window.removeEventListener("pointercancel", onPointerRelease, { capture: true });
 		};
 	}, [focusChatPrompt, narrow, session]);
+
+	// Text selected in a terminal leaves the focus on its pane, where typing goes nowhere: copying it, or typing, goes
+	// back to the terminal's own field.
+	useEffect(() => {
+		if (narrow || isCoarsePointer()) return;
+		const back = () => {
+			const at = document.activeElement;
+			if (at?.matches("[data-pane-body]"))
+				at.querySelector<HTMLElement>("[data-terminal-input]")?.focus({ preventScroll: true });
+		};
+		const onKeyDown = ({ key, ctrlKey, metaKey, altKey }: KeyboardEvent) => {
+			if (key.length === 1 && !ctrlKey && !metaKey && !altKey) back();
+		};
+		// Once the browser has copied: the focus drops the selection.
+		const onCopy = () => setTimeout(back);
+		document.addEventListener("keydown", onKeyDown, { capture: true });
+		document.addEventListener("copy", onCopy);
+		return () => {
+			document.removeEventListener("keydown", onKeyDown, { capture: true });
+			document.removeEventListener("copy", onCopy);
+		};
+	}, [narrow]);
 
 	// 2. Scroll the transcript backlog on PageUp/PageDown (and ArrowUp at start / ArrowDown at end) from the chat prompt.
 	useEffect(() => {
