@@ -86,6 +86,8 @@ const CHOICE_MODEL = ["model"] as const;
 const EMPTY_READ = [] as const;
 const POLL_INTERVAL_MS = 60_000;
 const CLOCK_INTERVAL_MS = 15_000;
+/** An account is checked every 5 minutes: a reading older than this is one the checks keep failing to replace. */
+const OUTDATED_MS = 15 * 60_000;
 /** Shared bottom-dock ordering: Subscriptions sits at 10 so a CPU/system pane at 20 docks directly below it. */
 const SUBSCRIPTIONS_DOCK_ORDER = 10;
 
@@ -1447,7 +1449,10 @@ function SubscriptionAccountCard({
 			</summary>
 			<div className="pasky-subscription-account-body">
 				{usage ? (
-					<small className="pasky-subscription-checked">
+					<small
+						className="pasky-subscription-checked"
+						data-outdated={now - Date.parse(usage.checkedAt) > OUTDATED_MS ? "" : undefined}
+					>
 						{account.stale ? "Last checked" : "Checked"} {fmtTimestamp(usage.checkedAt)}
 					</small>
 				) : null}

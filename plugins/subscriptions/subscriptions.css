@@ -615,3 +615,11 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
+
+/* Loud on purpose: the numbers below it are no longer to be relied on. */
+.pasky-subscription-checked[data-outdated] {
+	padding-inline: 4px;
+	background: #ffe600;
+	color: #c00000;
+	font-weight: 700;
+}

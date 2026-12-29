@@ -352,6 +352,33 @@ it("keeps a reading through transient failures but clears it on revoked usage ac
 	}
 });
 
+it("keeps the last reading when the caller that started a check leaves, and drops it once the account is gone", async () => {
+	let now = 0;
+	let left = false;
+	const window = { status: "ok", percent: 25, resetsAt: "2026-12-23T21:00:00Z" };
+	const accounts = [
+		{ providerId: "fixture" as ProviderId, provider: "opencode-go" as const, accountName: "Fixture", token: "t" },
+	];
+	const poll = createSubscriptionService({
+		now: () => now,
+		listAccounts: async () => accounts,
+		fetcher: async () => jsonResponse({ usage: { rolling: window, weekly: window, monthly: window } }),
+	});
+	await poll();
+	now += 16_000;
+	const first = poll(undefined, true, async () => {
+		if (left) throw new Error("aborted");
+		left = true;
+		return accounts;
+	});
+	const [[joined]] = await Promise.all([poll(undefined, true), first]);
+	assert.equal(joined?.usage?.windows[0]?.usedPercent, 25);
+	assert.equal(joined?.stale, true);
+	assert.equal((await poll(undefined, true))[0]?.stale, false);
+	accounts.length = 0;
+	assert.deepEqual(await poll(), []);
+});
+
 it("invalidates an explicitly refused reading even if the credential recheck does not publish", async () => {
 	for (const recheck of ["revoked", "error"] as const) {
 		let now = 0;

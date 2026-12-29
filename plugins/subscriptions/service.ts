@@ -224,12 +224,16 @@ export function createSubscriptionService(options: SubscriptionServiceOptions) {
 			filterProviderId !== undefined ? discovered.filter((c) => c.providerId === filterProviderId) : discovered;
 
 		const settled = await Promise.all(
-			targets.map((cred) =>
-				readOne(cred, manual, async () => {
+			targets.map(async (cred) => {
+				const read = await readOne(cred, manual, async () => {
 					const latest = (await listFn()).find((c) => c.providerId === cred.providerId);
 					return latest && latest.provider !== "openai" ? credentialDigest(latest) : null;
-				}),
-			),
+				});
+				if (read !== null || cred.provider === "openai") return read;
+				// A check that came to nothing (the caller that started it left) says nothing about the account.
+				const last = cache.get(cred.providerId);
+				return last?.key === credentialDigest(cred) ? { ...last.account, stale: true } : null;
+			}),
 		);
 		return settled.filter((item): item is SubscriptionAccount => item !== null);
 	};

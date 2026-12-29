@@ -407,6 +407,12 @@ for (const [width, viewport, scheme] of [
 			assert.ok(popup);
 			assert.equal(popup.querySelector("[data-subscriptions-headline]")?.textContent, "Limit reached");
 			assert.match(popup.textContent ?? "", /Stale · last checked/);
+			const checked = document.querySelector<HTMLElement>("[data-subscriptions-rail] .pasky-subscription-checked");
+			assert.equal(
+				checked && getComputedStyle(checked).backgroundColor,
+				"rgb(255, 230, 0)",
+				"an old reading is loud",
+			);
 			const focus = document.activeElement;
 			await activePage.behavior.setViewport(viewport, scheme === "dark" ? "light" : "dark");
 			await waitFor(() => {
