@@ -3,6 +3,7 @@
 // both asked for as that person, never as the server.
 
 import {
+	type AdmitSelf,
 	ArchivedList,
 	ArchivedPlace,
 	allow,
@@ -24,7 +25,7 @@ import {
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import type { MatchFields } from "@earendil-works/pi-roam/v1/search";
-import { callerKey, ServerRuntime, SessionAccess, uuidv7 } from "@earendil-works/pi-roam/v1/server";
+import { callerKey, OwnerAccess, ServerRuntime, SessionAccess, uuidv7 } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { ArchivedNames, type ArchivedSession, type Hit, MessageSearch } from "./contract.ts";
 import { bestOfEachFirst } from "./order.ts";
@@ -38,6 +39,9 @@ const MATCH_PAGE = 100;
 
 /** The most pages ranked for one search: each ranks every match anew, 80 ms where 18,000 messages match. */
 const PAGES_MAX = 5;
+
+/** How often a search starts over because its sessions changed. */
+const TRIES_MAX = 3;
 
 type Match = Pick<Hit, keyof typeof MatchFields>;
 /** Where a session a person may find is: live, with its agent thing, or archived. */
@@ -56,21 +60,28 @@ export default defineFacet((host) => {
 					const candidates = await index.matchingSessions({ query }, ctx);
 					return runtime.value.host.root(
 						async (asked) => {
-							const places = await placesOf(candidates, principal, asked);
-							const { matches, all } = await ranked([...places.keys()], limit, (sessions) =>
-								index.visibleMatches({ query, sessions, limit: MATCH_PAGE }, ctx),
-							);
-							const shown = matches.slice(0, limit);
-							const hits = await described(shown, places, asked);
-							// Access may have changed since the first look: only what the person may still find leaves here.
-							const asShown = [...new Set(hits.map(({ session }) => session))];
-							const now = await placesOf(asShown, principal, asked);
-							const lost = asShown.filter((session) => now.get(session)?.kind !== places.get(session)?.kind);
-							return {
-								hits: hits.filter(({ session }) => !lost.includes(session)),
-								sessions: places.size - lost.length,
-								cut: !all || matches.length > limit,
-							};
+							// Sessions are archived, restored and shared meanwhile: once one of those shown changed, look anew.
+							for (let tries = 1; ; tries++) {
+								const places = await placesOf(candidates, principal, asked);
+								const { matches, all } = await ranked([...places.keys()], limit, (sessions) =>
+									index.visibleMatches({ query, sessions, limit: MATCH_PAGE }, ctx),
+								);
+								const shown = matches.slice(0, limit);
+								const hits = await described(shown, places, asked);
+								const wanted = [...new Set(shown.map(({ session }) => session))];
+								const now = await placesOf(wanted, principal, asked);
+								const kept = new Set(
+									hits
+										.map(({ session }) => session)
+										.filter((session) => now.get(session)?.kind === places.get(session)?.kind),
+								);
+								if (kept.size < wanted.length && tries < TRIES_MAX) continue;
+								return {
+									hits: hits.filter(({ session }) => kept.has(session)),
+									sessions: places.size - (wanted.length - kept.size),
+									cut: !all || matches.length > limit,
+								};
+							}
 						},
 						ctx,
 						{ principal },
@@ -78,7 +89,7 @@ export default defineFacet((host) => {
 				},
 			};
 		},
-		{ admit: peopleOnly },
+		{ admit: ownersOnly },
 	);
 	host.serve(
 		ArchivedNames,
@@ -89,6 +100,18 @@ export default defineFacet((host) => {
 		{ admit: peopleOnly },
 	);
 });
+
+/**
+ * An owner is Admin everywhere, so may read whatever is archived. Anyone else's Read on an archived session's agent
+ * can't be asked: they keep Pi Roam's own search, of live sessions.
+ */
+function ownersOnly(_params: object, principal: PiRoamPrincipal, self: AdmitSelf) {
+	if (principal.kind !== "person") return constant(deny("search-archived: people only"));
+	const { owner } = self.get(OwnerAccess, { callerKey: callerKey(principal) });
+	return self.derive([owner], ([owns]) =>
+		owns ? allow({ person: principal.person }) : deny("search-archived: owners only"),
+	);
+}
 
 function peopleOnly(_params: object, principal: PiRoamPrincipal) {
 	return constant(

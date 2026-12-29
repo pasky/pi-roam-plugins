@@ -5,7 +5,7 @@ import { defineMentionType } from "@earendil-works/pi-roam/v1/mentions";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { ArchiveIcon, useHeld, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { mentionType, type SourceItem, type SourceProps } from "@earendil-works/pi-roam/v1/web/mentions";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { messages } from "./messages.ts";
 import { matching, useArchivedNames } from "./names.ts";
 import { searchArchivedPlugin } from "./plugin.ts";
@@ -54,13 +54,15 @@ function ArchivedSource({ query, purpose, base, report }: SourceProps<Subject>) 
 	const answer = useArchivedNames(asked);
 	const live = useHeld(RolePlaces, asked ? LIVE_SESSIONS : undefined, LIST).kind;
 	const { t, locale } = useMessages(messages);
-	const [settled, setSettled] = useState<string>();
+	// One per edit: going back to an earlier query waits anew too.
+	const edit = useMemo(() => ({ query }), [query]);
+	const [settled, setSettled] = useState<typeof edit>();
 	useEffect(() => {
-		const timer = setTimeout(() => setSettled(query), PAUSE_MS);
+		const timer = setTimeout(() => setSettled(edit), PAUSE_MS);
 		return () => clearTimeout(timer);
-	}, [query]);
+	}, [edit]);
 	const names = answer.kind === "ready" ? answer.names : undefined;
-	const waits = asked && answer.kind !== "failed" && (names === undefined || live === "loading" || settled !== query);
+	const waits = asked && answer.kind !== "failed" && (names === undefined || live === "loading" || settled !== edit);
 	useEffect(() => {
 		if (!asked) return report({ query, items: [], done: true });
 		if (waits) return report({ query, items: [], done: false });

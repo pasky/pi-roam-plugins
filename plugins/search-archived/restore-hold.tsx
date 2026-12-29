@@ -8,6 +8,7 @@ import { ArchivedPlace, type SessionId, type WorkspaceId } from "@earendil-works
 import {
 	ErrorLine,
 	type Links,
+	navigate,
 	redirect,
 	useAction,
 	useHeld,
@@ -17,7 +18,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { useRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import { TranscriptEntryLink, type TranscriptEntryLinkProps } from "@earendil-works/pi-roam/v1/web/transcript";
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { messages } from "./messages.ts";
 import { searchArchivedPlugin } from "./plugin.ts";
 import "./restore.css";
@@ -63,7 +64,18 @@ export function RestoreHold() {
 const PLACE_READ = ["parent", "name"] as const;
 const NO_READ = [] as const;
 
-function Restore({ workspace, href }: { readonly workspace: WorkspaceId; readonly href: string }) {
+type RestoreProps = { readonly workspace: WorkspaceId; readonly href: string };
+
+/** Mounted anew by Retry: what failed to load is asked again only once let go of. */
+function Restore(props: RestoreProps) {
+	const [released, setReleased] = useState(false);
+	useEffect(() => {
+		if (released) setReleased(false);
+	}, [released]);
+	return released ? null : <Restoring {...props} again={() => setReleased(true)} />;
+}
+
+function Restoring({ workspace, href, again }: RestoreProps & { readonly again: () => void }) {
 	const { t } = useMessages(messages);
 	const place = useHeld(ArchivedPlace, { workspace }, PLACE_READ);
 	const name = place.kind === "ready" ? place.held.data.name : "";
@@ -71,6 +83,9 @@ function Restore({ workspace, href }: { readonly workspace: WorkspaceId; readonl
 	const held = parent.kind === "ready" ? parent.held : undefined;
 	const move = held?.can.move;
 	const action = useAction(held);
+	// A modal dialog: nothing behind it takes the focus.
+	const dialog = useRef<HTMLDialogElement>(null);
+	useEffect(() => dialog.current?.showModal(), []);
 	const here = useRef(false);
 	useEffect(() => {
 		here.current = true;
@@ -103,21 +118,38 @@ function Restore({ workspace, href }: { readonly workspace: WorkspaceId; readonl
 		(place.kind === "failed" ? place.error : parent.kind === "failed" ? parent.error : undefined) ??
 		(refused ? t("mayNotRestore") : undefined);
 	return (
-		<div className="pasky-search-archived-restore" data-search-archived-restore="">
+		<dialog
+			aria-label={t("restoring", name)}
+			className="pasky-search-archived-restore"
+			data-search-archived-restore=""
+			onCancel={(event) => {
+				event.preventDefault();
+				leave();
+			}}
+			ref={dialog}
+		>
 			<Stack align="center" gap="medium">
-				<Text role="status">{error === undefined ? t("restoring", name) : t("notRestored", name)}</Text>
+				<Text data-pending={error === undefined ? "" : undefined} role="status">
+					{error === undefined ? t("restoring", name) : t("notRestored", name)}
+				</Text>
 				{error === undefined ? null : (
 					<>
 						<ErrorLine text={error} />
 						<Stack direction="row" gap="small">
-							<Button hierarchy="secondary" onClick={() => history.back()}>
+							<Button hierarchy="secondary" onClick={leave}>
 								{t("back")}
 							</Button>
-							{ready ? <Button onClick={restore}>{t("retry")}</Button> : null}
+							{refused ? null : <Button onClick={ready ? restore : again}>{t("retry")}</Button>}
 						</Stack>
 					</>
 				)}
 			</Stack>
-		</div>
+		</dialog>
 	);
+}
+
+/** Back, or home in a tab that opened here. */
+function leave() {
+	if (history.length > 1) history.back();
+	else navigate("/");
 }

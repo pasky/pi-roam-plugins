@@ -14,9 +14,11 @@ export const messages = searchArchivedPlugin.messages({
 		searching: "Searching…",
 		empty: "No matching messages. Archived projects aren't searched.",
 		found: (hits: number, shown: number, sessions: number, cut: boolean) =>
-			cut
-				? `Showing ${matches(hits)}, from ${shown === sessions ? "" : `${shown} of `}${inSessions(sessions)}. There may be more: add a word to narrow it down.`
-				: `${matches(hits)} in ${inSessions(sessions)}`,
+			!cut
+				? `${matches(hits)} in ${inSessions(sessions)}`
+				: shown < sessions
+					? `Showing ${matches(hits)}, from ${shown} of ${inSessions(sessions)}. Add a word to find the others.`
+					: `Showing ${matches(hits)}, from ${inSessions(sessions)}. There may be more: add a word to narrow it down.`,
 		unavailable: "Message search is unavailable.",
 		retry: "Retry",
 		back: "Back",
@@ -27,9 +29,9 @@ export const messages = searchArchivedPlugin.messages({
 		findArchivedFor: (query: string) => `All archived sessions named “${query}”`,
 		namePlaceholder: "Enter part of a name…",
 		names: (shown: number, found: number) =>
-			shown === found
-				? `${count(found, "archived session", "archived sessions")}, with when each was archived`
-				: `Showing ${shown} of ${found} archived sessions, with when each was archived. Add a word to narrow it down.`,
+			`${shown === found ? "" : `${shown} of `}${count(found, "archived session", "archived sessions")} · pick one to restore and open it`,
+		archivedAt: (when: string) => `Archived ${when}`,
+		more: "Show more",
 		noNames: "No archived session has that name. Those inside archived projects aren't listed.",
 		namesFailed: "Archived sessions couldn't be searched.",
 		someOf: (shown: number, found: number) => `${shown} of ${found} archived`,

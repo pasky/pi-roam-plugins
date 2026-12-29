@@ -82,7 +82,7 @@ it("finds an archived session by message and by name, for those who may see it, 
 		assert.partialDeepStrictEqual(await search(as), { sessions: 2, cut: false });
 		assert.partialDeepStrictEqual(await search(as, 3), { sessions: 2, cut: true });
 		const stranger = await person(server, { name: "Stranger" }, context);
-		assert.deepEqual((await search(stranger)).hits, [], "no role there, no match");
+		await assert.rejects(search(stranger), "only owners");
 
 		await page.open(`/w/${store.pi}?app=pi.coding.app`);
 		await browser.wait(`document.querySelector("[data-command-menu-button]") !== null`);
@@ -101,6 +101,7 @@ it("finds an archived session by message and by name, for those who may see it, 
 		await ask("keyboard");
 		const command = `[data-command-row="Search messages for “keyboard”"]`;
 		await browser.wait(`document.querySelector('${command}') !== null`);
+		await browser.wait(`document.querySelector("[data-command-menu] [data-command-row]").matches('${command}')`);
 		await browser.click(command);
 		await browser.wait(`${RESULTS}.length === 4`);
 		const results = await browser.evaluate<string[]>(RESULTS);
@@ -136,12 +137,21 @@ it("finds an archived session by message and by name, for those who may see it, 
 		await browser.wait(`document.querySelector('${named}') !== null`);
 		const firsts = await browser.evaluate<(string | null)[]>("[...window.firsts]");
 		assert.ok(firsts.includes("Old purchase"));
-		assert.ok(!firsts.includes("Restore: Old purchase"), "never the archived one first");
+		// A typo taken back at once, too.
+		await browser.type("[data-command-menu] input", "x");
+		await new Promise((done) => setTimeout(done, 175));
+		await browser.call("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", windowsVirtualKeyCode: 8 });
+		await browser.wait(`document.querySelector("[data-command-menu] input").value === "purchase"`);
+		await browser.wait(`document.querySelector('${named}:not([aria-disabled="true"])') !== null`);
+		assert.ok(
+			!(await browser.evaluate<(string | null)[]>("[...window.firsts]")).includes("Restore: Old purchase"),
+			"never the archived one first",
+		);
 
 		// Every match, on a page of its own.
 		await browser.click(`[data-command-row="All archived sessions named “purchase”"]`);
 		await browser.wait(`document.querySelector("[data-search-archived-name]") !== null`);
-		assert.match(await browser.text("[data-command-menu]"), /1 archived session, with when.*Old purchase/s);
+		assert.match(await browser.text("[data-command-menu]"), /1 archived session · pick one.*Old purchase/s);
 		await browser.click("[data-search-archived-name]");
 		await arrived();
 		assert.deepEqual(browser.errors, []);
