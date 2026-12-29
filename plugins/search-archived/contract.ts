@@ -4,6 +4,7 @@ import type { Static } from "@earendil-works/pi-roam/v1";
 import {
 	arr,
 	bool,
+	EpochMs,
 	int,
 	method,
 	nul,
@@ -26,7 +27,7 @@ import { searchArchivedPlugin } from "./plugin.ts";
 const Hit = obj({ ...MatchFields, title: str(), path: arr(str()), archivedIn: union([WorkspaceId, nul()]) });
 export type Hit = Static<typeof Hit>;
 
-/** The hits shown, in how many sessions the words were found, and whether matches were left out (`cut`). */
+/** The hits shown, in how many sessions the words were found, and whether more may match (`cut`: the index stops at a page). */
 const Found = obj({ hits: arr(Hit), sessions: int({ min: 0 }), cut: bool() });
 export type Found = Static<typeof Found>;
 
@@ -40,7 +41,7 @@ export const MessageSearch = searchArchivedPlugin.remote("messages", {
 });
 
 /** An archived session by name, with the live place it is in (`""`: Global). */
-const ArchivedSession = obj({ session: SessionId, name: str(), place: str() });
+const ArchivedSession = obj({ session: SessionId, name: str(), place: str(), archivedAt: EpochMs });
 export type ArchivedSession = Static<typeof ArchivedSession>;
 
 /**

@@ -105,10 +105,10 @@ it("finds an archived session by message and by name, for those who may see it, 
 		await browser.wait(`${RESULTS}.length === 4`);
 		const results = await browser.evaluate<string[]>(RESULTS);
 		assert.ok(
-			results.slice(0, 2).some((text) => /^Old purchase · Archived.*I need a dumb keyboard/s.test(text)),
+			results.slice(0, 2).some((text) => /^Archived · Old purchase.*I need a dumb keyboard/s.test(text)),
 			"above Chatty's other matches",
 		);
-		assert.match(await browser.text("[data-command-menu]"), /4 matches in 2 sessions/);
+		assert.match(await browser.text("[data-command-menu]"), /4 matching messages in 2 sessions/);
 		assert.equal(await browser.text(`${ARCHIVED} strong`), "keyboard");
 		await browser.click(ARCHIVED);
 		await arrived();
@@ -117,14 +117,33 @@ it("finds an archived session by message and by name, for those who may see it, 
 		await page.open(`/w/${store.pi}?app=pi.coding.app`);
 		await store.setArchived({ parent: store.pi, workspace, archived: true }, context);
 		await ask("purchase");
-		const named = `[data-command-row="Old purchase"]`;
-		await browser.wait(`document.querySelector('${named}')?.textContent.includes("Archived")`);
+		const named = `[data-command-row="Restore: Old purchase"]`;
+		await browser.wait(`document.querySelector('${named}') !== null`);
 		await browser.click(named);
 		await arrived();
 		await store.setArchived({ parent: store.pi, workspace, archived: true }, context);
 		await browser.back();
 		await browser.wait(`!location.pathname.includes("${workspace}")`);
 		assert.ok((await found()).includes(`Old purchase ${store.pi}`), "Back restores nothing");
+
+		// A live session of the same name comes first, also before the list is whole: a quick Enter restores nothing.
+		await make("Old purchase");
+		await page.open(`/w/${store.pi}?app=pi.coding.app`);
+		await browser.evaluate(`void (window.firsts = new Set(), setInterval(() => {
+			window.firsts.add(document.querySelector("[data-command-menu] [data-command-row]")?.dataset.commandRow);
+		}, 4))`);
+		await ask("purchase");
+		await browser.wait(`document.querySelector('${named}') !== null`);
+		const firsts = await browser.evaluate<(string | null)[]>("[...window.firsts]");
+		assert.ok(firsts.includes("Old purchase"));
+		assert.ok(!firsts.includes("Restore: Old purchase"), "never the archived one first");
+
+		// Every match, on a page of its own.
+		await browser.click(`[data-command-row="All archived sessions named “purchase”"]`);
+		await browser.wait(`document.querySelector("[data-search-archived-name]") !== null`);
+		assert.match(await browser.text("[data-command-menu]"), /1 archived session, with when.*Old purchase/s);
+		await browser.click("[data-search-archived-name]");
+		await arrived();
 		assert.deepEqual(browser.errors, []);
 	} finally {
 		await page.close(context);

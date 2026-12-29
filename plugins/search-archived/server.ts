@@ -36,6 +36,9 @@ const ACCESS_BATCH = 16;
 /** The most matches the index ranks at once. */
 const MATCH_PAGE = 100;
 
+/** The most pages ranked for one search: each ranks every match anew, 80 ms where 18,000 messages match. */
+const PAGES_MAX = 5;
+
 type Match = Pick<Hit, keyof typeof MatchFields>;
 /** Where a session a person may find is: live, with its agent thing, or archived. */
 type Place =
@@ -59,7 +62,15 @@ export default defineFacet((host) => {
 							);
 							const shown = matches.slice(0, limit);
 							const hits = await described(shown, places, asked);
-							return { hits, sessions: places.size, cut: !all || matches.length > limit };
+							// Access may have changed since the first look: only what the person may still find leaves here.
+							const asShown = [...new Set(hits.map(({ session }) => session))];
+							const now = await placesOf(asShown, principal, asked);
+							const lost = asShown.filter((session) => now.get(session)?.kind !== places.get(session)?.kind);
+							return {
+								hits: hits.filter(({ session }) => !lost.includes(session)),
+								sessions: places.size - lost.length,
+								cut: !all || matches.length > limit,
+							};
 						},
 						ctx,
 						{ principal },
@@ -103,11 +114,13 @@ async function archivedSessions(ctx: Ctx<PiRoamPrincipal>): Promise<ArchivedSess
 			}
 			const sessions = list.rows.filter(({ kind }) => kind === SessionWorkspace.name);
 			const names = new Map<WorkspaceId, string>([[root, ""]]);
-			for (const { parent } of sessions) if (!names.has(parent)) names.set(parent, await placeName(parent, ctx));
-			return sessions.map(({ workspace, name, parent }) => ({
+			const parents = [...new Set(sessions.map(({ parent }) => parent))].filter((parent) => !names.has(parent));
+			await Promise.all(parents.map(async (parent) => names.set(parent, await placeName(parent, ctx))));
+			return sessions.map(({ workspace, name, parent, archivedAt }) => ({
 				session: sessionOf(workspace),
 				name,
 				place: names.get(parent)!,
+				archivedAt,
 			}));
 		} finally {
 			await watched.stop();
@@ -134,7 +147,7 @@ async function placeName(workspace: WorkspaceId, ctx: Ctx<PiRoamPrincipal>): Pro
 
 /**
  * The matches in `sessions`, each session's best first, then by rank; `all`: none left out. The index ranks a page at a
- * time, which one session's many matches could fill: it is asked on for the sessions left out, up to `limit` of them.
+ * time, which one session's many matches could fill: it is asked on for the sessions left out, up to `limit` of them and `PAGES_MAX` times.
  */
 async function ranked(
 	sessions: readonly SessionId[],
@@ -144,7 +157,7 @@ async function ranked(
 	const matches: Match[] = [];
 	const seen = new Set<SessionId>();
 	let all = true;
-	for (let left = [...sessions]; left.length > 0 && seen.size < limit; ) {
+	for (let left = [...sessions], pages = 0; left.length > 0 && seen.size < limit && pages < PAGES_MAX; pages++) {
 		const page = await pageOf(left);
 		for (const match of page) {
 			matches.push(match);

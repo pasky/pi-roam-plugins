@@ -1,0 +1,20 @@
+/* Over the empty "Not available" page an archived session's address shows until it is restored. */
+.pasky-search-archived-restore {
+	position: fixed;
+	inset: 0;
+	z-index: 10;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 24px;
+	background: var(--semantic-color-background-canvas, Canvas);
+	color: var(--semantic-color-text-primary, CanvasText);
+	/* Most restores are done before it would show. */
+	animation: pasky-search-archived-appear 1ms 300ms backwards;
+}
+
+@keyframes pasky-search-archived-appear {
+	from {
+		opacity: 0;
+	}
+}
