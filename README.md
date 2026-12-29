@@ -97,14 +97,14 @@ Parallel agents on one repo, each in its own worktree and branch. They can spawn
 </td>
 <td width="50%" valign="top">
 <b><a href="plugins/modes/README.md">modes</a></b><br>
-Named model + thinking presets. <kbd>Ctrl</kbd>+<kbd>Space</kbd> to cycle, <code>@deep</code> to mention one.<br><br>
+Named model + thinking presets. <kbd>Ctrl</kbd>+<kbd>Space</kbd> to cycle.<br><br>
 <img src="docs/modes.png" alt="Mode menu: smart, deep and best, each with its model">
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
 <b><a href="plugins/rail/README.md">rail</a></b><br>
-Sessions get numbers. <kbd>Cmd</kbd>+<kbd>E</kbd> <kbd>"</kbd> and a number jumps there, tmux style.<br><br>
+Sessions get numbers, <kbd>Cmd</kbd>+<kbd>E</kbd> <kbd>"</kbd> and a number jumps there. Plus sorting / roll-up QoL polish.<br><br>
 <img src="docs/sidebar.png" alt="Sidebar with numbered sessions and side agents nested below the session that started them">
 </td>
 <td width="50%" valign="top">
@@ -115,25 +115,29 @@ Finished subagents stay one click away, in case you want to read what they reall
 </tr>
 </table>
 
+---
+
 ### Reading
 
-[**inline-calls**](plugins/inline-calls/README.md): commands, scripts and diffs right in the chat, like in the pi CLI. No more clicking to see what it ran.
-
-![A shell command with its output and an edit with its diff, inline in the chat](docs/calls.png)
-
-[**quiet-work**](plugins/quiet-work/README.md): tool calls and thoughts step back, answers stand out. Scrollbar ticks take you to each one.
-
-![The same session without and with quiet-work: on the right, thoughts are indented and tool calls sit in flat cards](plugins/quiet-work/screenshot.png)
-
-[**work-times**](plugins/work-times/README.md): how long each tool call took, counting while it runs, and dim timestamps in the margin.
-
-![Two tool calls with their durations, one still running, and timestamps in the left margin](docs/times.png)
-
-[**mono-prose**](plugins/mono-prose/README.md): answers in monospace, with glowing mint bold. Also wider tables and code.
+[**mono-prose**](plugins/mono-prose/README.md): highly readable chat (distinct bold, monospace tty vibes, wider (Wikipedia) transcript, even wider tables and code, shorter chat input)
 
 ![The same answer in default Pi Roam and in mono-prose](plugins/mono-prose/screenshot.png)
 
-### Typing and getting around
+[**inline-calls**](plugins/inline-calls/README.md): commands, scripts and diffs right in the chat, like in the pi CLI. No more popup sidebars just to see what it ran.
+
+![A shell command with its output and an edit with its diff, inline in the chat](docs/calls.png)
+
+[**quiet-work**](plugins/quiet-work/README.md): I like the highest level of detail in chat transcript, but text responses still must stand out visually from tool calls and thinking traces (including scrollbar ticks).
+
+![The same session without and with quiet-work: on the right, thoughts are indented and tool calls sit in flat cards](plugins/quiet-work/screenshot.png)
+
+[**work-times**](plugins/work-times/README.md): timestamp all the blocks and count how long each tool call is taking.
+
+![Two tool calls with their durations, one still running, and timestamps in the left margin](docs/times.png)
+
+---
+
+### Seamless interactions
 
 [**quote-react**](plugins/quote-react/README.md): select a passage, type your reaction, repeat. It all piles up as quotes in your next message.
 
@@ -143,24 +147,24 @@ Finished subagents stay one click away, in case you want to read what they reall
 <tr>
 <td width="50%" valign="top">
 <b><a href="plugins/session-summary/README.md">session-summary</a></b><br>
-Sessions name themselves after what's going on in them. The same line sits above the prompt, for when you come back and have no idea.<br><br>
+Continuously updated session summary. Shown in the sidebar and above the prompt, for when you come back and have no idea.<br><br>
 <img src="docs/summary.png" alt="One-line session summary above the prompt">
 </td>
 <td width="50%" valign="top">
 <b><a href="plugins/auto-open-things/README.md">auto-open-things</a></b><br>
-New widgets, boards and documents open beside the chat, even if you were elsewhere when they were made.<br><br>
+New widgets (boards, documents) automatically open next to the chat, even if you were in a different session when they were made.<br><br>
 <img src="docs/things.png" alt="A chart the agent made, open beside the chat">
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
 <b><a href="plugins/quick-project/README.md">quick-project</a></b><br>
-<kbd>Cmd</kbd>+<kbd>K</kbd>, type a folder, and you have a project.<br><br>
+<kbd>Cmd</kbd>+<kbd>K</kbd>, type a folder name, and you have a Pi Roam project.<br><br>
 <img src="docs/quick-project.png" alt="Command menu listing folders to make a project of">
 </td>
 <td width="50%" valign="top">
 <b><a href="plugins/chip-copy/README.md">chip-copy</a></b><br>
-Right-click a file chip to copy its full path.<br><br>
+A stray file chip shouldn't ruin copy-pasting.<br><br>
 <img src="docs/chips.png" alt="A file chip selected, ready to copy">
 </td>
 </tr>
@@ -168,8 +172,10 @@ Right-click a file chip to copy its full path.<br><br>
 
 No picture, but you notice when they are gone:
 
-- [**keyboard-flow**](plugins/keyboard-flow/README.md): the prompt keeps focus, `PageUp` scrolls the chat anyway, and one shortcut toggles the terminal.
-- [**keep-warm**](plugins/keep-warm/README.md): your last 10 sessions stay connected, so switching back is instant.
+- [**keyboard-flow**](plugins/keyboard-flow/README.md): so that my hands stay on the keyboard more - the prompt keeps focus, `PageUp` still scrolls the chat, and one shortcut toggles the terminal.
+- [**keep-warm**](plugins/keep-warm/README.md): session switching can be a bit laggy, this keeps more of your recent sessions connected so that it's instant.
+
+---
 
 ### Tokens and temperament
 
@@ -177,24 +183,24 @@ No picture, but you notice when they are gone:
 <tr>
 <td width="50%" valign="top">
 <b><a href="plugins/subscriptions/README.md">subscriptions</a></b><br>
-How much of your Codex or Claude quota is left, and whether it will last until the reset. Fork of <a href="https://github.com/rcarmo/pi-roam-plugins">Rui Carmo's</a>.<br><br>
+Tweaked <a href="https://github.com/rcarmo/pi-roam-plugins">Rui Carmo's</a> plugin. How much of your quota or credits is left, and whether it will last until the reset.<br><br>
 <img src="https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/subscriptions-footer.png" alt="Quota used, time elapsed and a forecast for each account">
 </td>
 <td width="50%" valign="top">
 <b><a href="plugins/cache-ttl/README.md">cache-ttl</a></b><br>
-A countdown to your prompt cache going cold, and a note in the chat when a miss made you pay again.<br><br>
+A countdown above the prompt window to your prompt cache going cold, and a Pi CLI style cache notices in the chat.<br><br>
 <img src="docs/cache.png" alt="Cache miss note below an answer and a five minute countdown above the prompt">
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
 <b><a href="plugins/compaction/README.md">compaction</a></b><br>
-Set per model when to compact. A 1M context window doesn't mean you want to fill it.<br><br>
+Set per-model compaction policy. Basically, I want OpenAI models to have 1M context window, but compact at ~500k.<br><br>
 <img src="docs/compaction.png" alt="Compaction rule for one model">
 </td>
 <td width="50%" valign="top">
 <b><a href="plugins/mood/README.md">mood</a></b><br>
-The agent shows how it feels, as an emoji. Handy for spotting the one that is stuck.<br><br>
+The agent shows how it feels, as an emoji.<br><br>
 <img src="docs/mood.png" alt="An answer with three moods on the way to finding a bug">
 </td>
 </tr>
@@ -207,7 +213,9 @@ And two quiet ones:
 
 ## Install
 
-In **Settings → This Pi → Plugins → Add plugin**, enter `git:github.com/pasky/pi-roam-plugins`, or run:
+Point your own Pi Roam at this repo and tell it which bits to steal.
+
+Or, in **Settings → This Pi → Plugins → Add plugin**, enter `git:github.com/pasky/pi-roam-plugins`, or run:
 
 ```sh
 pi-roam plugin install git:github.com/pasky/pi-roam-plugins
@@ -215,8 +223,6 @@ pi-roam plugin install git:github.com/pasky/pi-roam-plugins
 
 You get all of them, switched on. Turn off what you don't want in the same settings page,
 or with `pi-roam plugin off pasky.mood` (every plugin's id is `pasky.` + its name).
-
-Or point your own pi at this repo and tell it which bits to steal.
 
 ## My config
 
