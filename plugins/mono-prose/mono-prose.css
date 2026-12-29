@@ -31,6 +31,16 @@
 }
 
 /*
+ * Another agent's report (a subagent's, another session's) in a widened column: Elanor's 480px bubble cap is lifted,
+ * leaving its grid's 85% of the column. What people say keeps the compact bubble.
+ */
+:root:is([data-pasky-mono-column="wikipedia"], [data-pasky-mono-column="wide"])
+	[data-transcript-user]
+	> :has([data-transcript-agent-output]) {
+	max-inline-size: none;
+}
+
+/*
  * Chat input at most 5 lines tall (Elanor's default is 10), scrolling past that, so a long draft doesn't cover the
  * transcript. Elanor sets the row count inline, hence `!important`. The start screen has no transcript to cover.
  */
