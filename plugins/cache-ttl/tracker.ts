@@ -64,15 +64,13 @@ export class Tracker {
 	#entry: ReturnType<typeof cacheEntry>;
 	#warm = { pings: 0, cost: 0 };
 	#compactions = new Map<number, { tokens: number; cost: number }>();
-	#notices: Notice[] = [];
-	#runNoticeKinds = new Set<Notice["kind"]>();
 
 	status(): Status {
 		const entry = this.#entry;
 		if (!this.#busy && entry && entry.key === this.#selected) {
-			return { countdown: { expires: entry.expires, approximate: entry.approximate }, notices: this.#notices };
+			return { countdown: { expires: entry.expires, approximate: entry.approximate } };
 		}
-		return { notices: this.#notices };
+		return {};
 	}
 
 	/** The worker may start on a session with history. Never replace a commit received during the reads. */
@@ -118,7 +116,6 @@ export class Tracker {
 		if (!ledger && !entries && !compaction && !agent && busy(live) === this.#busy) return [];
 		const emitted: Notice[] = [];
 		const before = this.observers.size ? this.status() : undefined;
-		const wasBusy = this.#busy === true;
 		if (live) this.#busy = busy(live);
 		if (agent) this.#selected = selected(agent);
 		const hasAnswer = entries?.some((entry) => entry.kind === "pi.assistant");
@@ -134,7 +131,7 @@ export class Tracker {
 			}
 			if (compaction.terminal) {
 				this.#compactions.delete(compaction.id);
-				if (sum.tokens) this.#notice("compactionCosts", formatCompaction(sum.tokens, sum.cost), now, emitted);
+				if (sum.tokens) add(emitted, "compactionCosts", formatCompaction(sum.tokens, sum.cost), now);
 			} else if (sum.tokens) this.#compactions.set(compaction.id, sum);
 		} else if (changes.usageOnly && deltas.length === 1) {
 			// pi.providers writes only pi.usage for its one-token replays. No event or send timestamp is stored.
@@ -144,23 +141,15 @@ export class Tracker {
 				this.#previous = { ...this.#previous, timestamp: now, prompt: delta.prompt, reportedCache: true };
 				this.#entry = { ...entry, expires: now + entry.ttlMs };
 				this.#warm = { pings: this.#warm.pings + 1, cost: this.#warm.cost + delta.cost };
-				this.#notice("cacheWarming", formatWarm(delta.cost, this.#warm.pings, this.#warm.cost), now, emitted);
+				add(emitted, "cacheWarming", formatWarm(delta.cost, this.#warm.pings, this.#warm.cost), now);
 			}
 		}
 		if (entries) {
 			for (const entry of entries) this.#record(entry, undefined, now, emitted);
 		}
-		// Keep notices emitted during a multi-step run alive through the run and anchor expiry to run completion.
-		if (this.#runNoticeKinds.size > 0 && ((wasBusy && !this.#busy) || (this.#busy && hasAnswer))) {
-			this.#notices = this.#notices.map((notice) =>
-				this.#runNoticeKinds.has(notice.kind) ? { ...notice, at: now } : notice,
-			);
-			if (wasBusy && !this.#busy) this.#runNoticeKinds.clear();
-		}
 		if (!before) return emitted;
 		const value = this.status();
 		if (
-			before.notices === value.notices &&
 			before.countdown?.expires === value.countdown?.expires &&
 			before.countdown?.approximate === value.countdown?.approximate
 		)
@@ -170,15 +159,7 @@ export class Tracker {
 		return emitted;
 	}
 
-	#notice(kind: Notice["kind"], text: string | undefined, at: number, emitted?: Notice[]) {
-		if (!text) return;
-		const notice: Notice = { kind, text, at };
-		this.#notices = [...this.#notices.filter((item) => item.kind !== kind), notice];
-		if (this.#busy) this.#runNoticeKinds.add(kind);
-		emitted?.push(notice);
-	}
-
-	#record(entry: EntryRecord, recovered: Request | undefined, now: number | undefined, emitted?: Notice[]) {
+	#record(entry: EntryRecord, recovered: Request | undefined, now: number | undefined, emitted: Notice[] = []) {
 		if (entry.id <= this.#lastEntry) return;
 		if (entry.head !== undefined) {
 			this.#lastEntry = entry.id;
@@ -196,13 +177,8 @@ export class Tracker {
 		const matched = request?.model === message.model ? request : undefined;
 		const drop = droppedReasoning(message);
 		if (now !== undefined) {
-			this.#notice(
-				"cacheMisses",
-				cacheMiss(this.#previous, message, matched?.settings.readPerMillion ?? 0),
-				now,
-				emitted,
-			);
-			this.#notice("reasoningDrops", formatDrop(drop, this.#drop), now, emitted);
+			add(emitted, "cacheMisses", cacheMiss(this.#previous, message, matched?.settings.readPerMillion ?? 0), now);
+			add(emitted, "reasoningDrops", formatDrop(drop, this.#drop), now);
 		}
 		this.#previous = baseline(message, this.#previous);
 		this.#drop = drop;
@@ -211,6 +187,10 @@ export class Tracker {
 			this.#entry = cacheEntry(message, matched);
 		}
 	}
+}
+
+function add(notices: Notice[], kind: Notice["kind"], text: string | undefined, at: number) {
+	if (text) notices.push({ kind, text, at });
 }
 
 function selected(agent?: AgentState) {

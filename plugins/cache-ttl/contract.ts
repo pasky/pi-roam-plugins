@@ -1,4 +1,4 @@
-import { arr, bool, int, obj, oneOf, opt, Session, SessionId, type Static, str } from "@earendil-works/pi-roam/v1";
+import { bool, int, obj, oneOf, opt, Session, SessionId, type Static, str } from "@earendil-works/pi-roam/v1";
 import { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { cachePlugin } from "./plugin.ts";
 
@@ -26,13 +26,12 @@ export const CacheNoticeEntry = cachePlugin.entry<Notice>("notice");
 
 const Status = obj({
 	countdown: opt(obj({ expires: int(), approximate: bool() })),
-	notices: arr(NoticeSchema),
 });
 export type Status = Static<typeof Status>;
 
 /** No transcript, prompts or model definitions on the wire. The page ticks locally. */
 export const CacheStatus = cachePlugin.remote("status", {
-	version: 1,
+	version: 2,
 	params: { session: SessionId, conversation: ConversationKey },
 	hostAddress: ({ session }) => Session({ session }),
 	admission: obj({}),

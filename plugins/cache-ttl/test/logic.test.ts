@@ -87,7 +87,7 @@ it("resumes Gemini from the end of the last response, silently and without overw
 		settings: { ...settings, providerType: "openrouter" },
 	});
 	track.resume([entry(1, original)], request);
-	assert.deepEqual(track.status(), { countdown: { expires: 201000, approximate: true }, notices: [] });
+	assert.deepEqual(track.status(), { countdown: { expires: 201000, approximate: true } });
 });
 
 it("computes the overlap using actual blended input/write and read rates, excluding new tokens", () => {
@@ -149,19 +149,22 @@ it("refreshes the TTL and comparison baseline only for matching, isolated one-to
 	track.request = { ...request, settings: { ...request.settings, retention: "short" } };
 	const key = "anthropic/opus";
 	track.commit({ agent, entries: [entry(1, original)], ledger: { [key]: original.usage } }, 21_000, ctx);
-	track.commit({ usageOnly: true, ledger: { [key]: usage(0, 60000, 0, 2) } }, 25_000, ctx);
-	assert.deepEqual(track.status().notices, []);
+	assert.deepEqual(track.commit({ usageOnly: true, ledger: { [key]: usage(0, 60000, 0, 2) } }, 25_000, ctx), []);
 	track.commit({ usageOnly: true, ledger: { [key]: usage(0, 90000, 0, 3) } }, 272_000, ctx);
-	track.commit({ usageOnly: true, ledger: { [key]: usage(0, 120000, 0, 4) } }, 543_000, ctx);
+	const warmed = track.commit({ usageOnly: true, ledger: { [key]: usage(0, 120000, 0, 4) } }, 543_000, ctx);
 	assert.equal(track.status().countdown?.expires, 843000);
 	// A failed/zero-usage response must not falsely reset the TTL countdown.
 	track.commit({ entries: [entry(2, { ...original, timestamp: 700000, usage: usage(0) })] }, 700_000, ctx);
 	assert.equal(track.status().countdown?.expires, 843000);
-	assert.deepEqual(track.status().notices, [
+	assert.deepEqual(warmed, [
 		{ kind: "cacheWarming", text: "Cache warmed: $0.030 (2 pings, $0.060 total)", at: 543_000 },
 	]);
-	track.commit({ entries: [entry(3, { ...original, timestamp: 600000, usage: usage(30000) })] }, 620000, ctx);
-	assert.equal(track.status().notices.at(-1)?.text, "Cache miss: 30k tokens re-billed (~$0.27)");
+	const missed = track.commit(
+		{ entries: [entry(3, { ...original, timestamp: 600000, usage: usage(30000) })] },
+		620000,
+		ctx,
+	);
+	assert.equal(missed.at(-1)?.text, "Cache miss: 30k tokens re-billed (~$0.27)");
 });
 
 it("totals compaction retries, never treats them as warms, and resets comparison at the head marker", () => {
@@ -170,7 +173,11 @@ it("totals compaction retries, never treats them as warms, and resets comparison
 	const key = "anthropic/opus";
 	track.commit({ agent, entries: [entry(1, original)], ledger: { [key]: original.usage } }, 21000, ctx);
 	track.commit({ compaction: { id: 2, terminal: false }, ledger: { [key]: usage(0, 31000, 0, 1) } }, 31000, ctx);
-	track.commit({ compaction: { id: 2, terminal: true }, ledger: { [key]: usage(2000, 31000, 0, 101) } }, 35000, ctx);
+	const billed = track.commit(
+		{ compaction: { id: 2, terminal: true }, ledger: { [key]: usage(2000, 31000, 0, 101) } },
+		35000,
+		ctx,
+	);
 	track.commit(
 		{
 			entries: [
@@ -181,34 +188,14 @@ it("totals compaction retries, never treats them as warms, and resets comparison
 		ctx,
 	);
 	assert.equal(track.status().countdown, undefined);
-	track.commit({ entries: [entry(3, { ...original, usage: usage(30000) })] }, 38000, ctx);
-	assert.deepEqual(track.status().notices, [
-		{ kind: "compactionCosts", text: "Compaction: 3.1k tokens billed (~$0.02)", at: 35000 },
-	]);
+	assert.deepEqual(track.commit({ entries: [entry(3, { ...original, usage: usage(30000) })] }, 38000, ctx), []);
+	assert.deepEqual(billed, [{ kind: "compactionCosts", text: "Compaction: 3.1k tokens billed (~$0.02)", at: 35000 }]);
 });
 
-it("keeps run-scoped cache miss notices alive through multi-step turns and upgrades recovered TTL after resume", () => {
+it("upgrades the recovered TTL once the model definition loads", () => {
 	const track = new Tracker();
 	track.seed({}, agent, {});
-	// Resume baseline immediately without model catalog, then upgrade TTL once catalog resolves.
 	track.resume([entry(1, original)], undefined);
 	track.applyRecoveredModel(1, request, ctx);
 	assert.deepEqual(track.status().countdown, { expires: 3_601_000, approximate: false });
-
-	// Multi-step busy run: step 1 suffers a cache miss at t=400_000, step 2 hits cache at t=470_000, run ends at t=520_000.
-	const missed = { ...original, timestamp: 400_000, usage: usage(35_000, 0, 0) };
-	const hit = { ...original, timestamp: 470_000, usage: usage(500, 35_000, 0) };
-	track.request = request;
-	track.commit({ agent, live: { generation: { attempt: 1 } }, entries: [entry(2, missed)] }, 400_000, ctx);
-	assert.equal(track.status().notices.length, 1);
-	assert.equal(track.status().notices[0]!.at, 400_000);
-	track.commit({ live: { generation: { attempt: 1 } }, entries: [entry(3, hit)] }, 470_000, ctx);
-	assert.equal(track.status().notices[0]!.at, 470_000);
-	track.commit({ live: {} }, 520_000, ctx);
-	assert.equal(track.status().notices[0]!.at, 520_000);
-	// A subsequent run without a miss must not refresh the earlier turn's notice.
-	const nextHit = { ...original, timestamp: 600_000, usage: usage(500, 35_500, 0) };
-	track.commit({ live: { generation: { attempt: 1 } }, entries: [entry(4, nextHit)] }, 600_000, ctx);
-	track.commit({ live: {} }, 605_000, ctx);
-	assert.equal(track.status().notices[0]!.at, 520_000);
 });
