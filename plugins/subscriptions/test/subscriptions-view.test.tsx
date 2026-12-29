@@ -11,7 +11,7 @@ import { DESKTOP, ids, PHONE, ROOT_CONVERSATION } from "@earendil-works/pi-roam/
 import { useHostedRoute, useRegistry } from "@earendil-works/pi-roam/v1/web";
 import { PageRoot } from "@earendil-works/pi-roam/v1/web/kit";
 import { waitFor, within } from "@testing-library/dom";
-import { RailPanelPreference, type SubscriptionAccount, Subscriptions } from "../contract.ts";
+import { type SubscriptionAccount, Subscriptions } from "../contract.ts";
 import { SubscriptionsSidePane, selectFeaturedAccount } from "../web.tsx";
 import { type FixturePageOptions, fixturePage, standInValue } from "./fixtures/component.ts";
 import { sendStandIn } from "./fixtures/stand-in.ts";
@@ -146,7 +146,6 @@ async function startPage(
 					},
 				},
 			],
-			preferences: [[RailPanelPreference, true]],
 			builtIns: [
 				"things",
 				"chrome",

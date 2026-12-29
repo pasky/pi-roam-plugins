@@ -1,4 +1,6 @@
 // Server facet: registers the mono prose preferences.
+// roam-test: keeps no state
+// (One test server then serves case after case instead of a new one for each.)
 
 import { defineFacet } from "@earendil-works/pi-roam/v1";
 import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";

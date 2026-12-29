@@ -15,7 +15,6 @@ import {
 	memoryLinkPair,
 	type PersonId,
 	type PiRoamPrincipal,
-	type Preference,
 	type Self,
 	Server,
 	Session,
@@ -31,7 +30,6 @@ import {
 	componentPage,
 } from "@earendil-works/pi-roam/v1/testing/component";
 import { waitFor } from "@testing-library/dom";
-import { writePreference } from "./preferences.node.ts";
 import { changeScheme } from "./scheme.node.ts";
 
 export type FixtureTree = {
@@ -77,7 +75,6 @@ export type FixturePageOptions = Omit<ComponentPageOptions, "as"> & {
 	readonly as?: { person: PersonId; name: string; owner: boolean };
 	readonly tree?: FixtureTree;
 	readonly serve?: readonly StandIn[];
-	readonly preferences?: readonly (readonly [Preference, JsonValue])[];
 };
 
 export type FixturePage = ComponentPage & {
@@ -93,13 +90,10 @@ let cleanup: (() => Promise<void>) | undefined;
 afterEach(async () => cleanup?.());
 
 export async function fixturePage(
-	{ tree, serve = [], as, preferences, ...options }: FixturePageOptions,
+	{ tree, serve = [], as, ...options }: FixturePageOptions,
 	context: Context,
 ): Promise<FixturePage> {
 	const page = await componentPage({ ...options, as: as?.owner ? "owner" : "editor" });
-	const who = { person: page.person, name: page.name };
-	const setPreference = ({ name, version }: Preference, value: JsonValue) =>
-		writePreference(who, name, { version, value });
 	const hosts: FixtureHost[] = [];
 	let closed = false;
 	const failures: HostError[] = [];
@@ -124,7 +118,6 @@ export async function fixturePage(
 	}
 	try {
 		cleanup = () => close(context);
-		for (const [preference, value] of preferences ?? []) await setPreference(preference, value);
 		const clients = new Map<string, FixtureHost>();
 		for (const session of new Set(serve.map((one) => one.session))) {
 			const address = session === undefined ? Server() : Session({ session });

@@ -1,4 +1,7 @@
 // Only the owner can enumerate workspaces. Workers resolve providers from their authenticated session's Use grants.
+// roam-test: keeps no state
+// (Looked up accounts are cached by the served object, for its caller: gone with the page that asked. This lets one test
+// server serve case after case instead of a new one for each.)
 
 import {
 	allow,
