@@ -59,6 +59,13 @@ it("sends a click on the transcript to the prompt, and copying or typing in a te
 		const body = `document.querySelector("[data-terminal-input]").closest("[data-pane-body]")`;
 		await browser.wait(`/[$#%>]\\s*$/m.test(${body}.innerText)`);
 		const box = JSON.parse(String(await browser.evaluate(`JSON.stringify(${body}.getBoundingClientRect())`)));
+		// A known first line: what a person's shell greets with may leave it blank.
+		await press("mousePressed", box.x + 300, box.y + box.height / 2);
+		await press("mouseReleased", box.x + 300, box.y + box.height / 2);
+		await browser.wait(inTerminal);
+		await browser.call("Input.insertText", { text: "clear; echo copy_$((40+2))_copy_copy_copy_copy" });
+		await browser.enter();
+		await browser.wait(`${body}.innerText.trimStart().startsWith("copy_42")`);
 		const select = async () => {
 			await press("mousePressed", box.x + 22, box.y + 18);
 			await press("mouseMoved", box.x + 80, box.y + 19);
@@ -72,7 +79,7 @@ it("sends a click on the transcript to the prompt, and copying or typing in a te
 		);
 		await browser.evaluate(`document.execCommand("copy")`);
 		await browser.wait(inTerminal);
-		assert.notEqual(await browser.evaluate("window.copied"), "");
+		assert.match(String(await browser.evaluate("window.copied")), /copy/);
 
 		await select();
 		await browser.call("Input.dispatchKeyEvent", { type: "keyDown", key: "z", code: "KeyZ", text: "z" });
