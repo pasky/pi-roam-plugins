@@ -1,36 +1,88 @@
 # pi-roam-plugins
 
-Pasky's plugins for [Pi Roam](https://pi.dev), the web home of the
-[pi](https://github.com/earendil-works/pi) coding agent.
-
-They make it denser, more keyboard-driven, and better at running many agents at once.
-Take all of them, or just the ones you like.
+Pasky's [Pi Roam](https://pi.dev/roam) multi-agent AI harness configuration and plugins.
 
 ![A session running a 20-agent swarm: numbered sessions and quotas in the sidebar, inline tool calls, and a quoted reaction being typed on the right](docs/roam-swarm.jpg)
 
 ![The session that wrote this README, with its preview open beside the chat](docs/roam-preview.jpg)
 
-## How I use Pi Roam
+## How I work with AI Agents
 
-I come from the terminal: pi in a big tmux on a Linux server, one window per agent
-([that setup](https://github.com/pasky/pi-agent-config) has its own README).
-Most of this repo is me porting the habits I missed, then fixing whatever annoyed me that day.
+TL;DR:
+- Pi Roam all the way <3
+- make it better at running many agents at once
+- milk all the GUI advantages while avoiding any compromises vs. tmux and Pi CLI
 
-- **Every idea gets its own agent.** I hit `Cmd+S` on the start screen, type the idea (or just
-  paste a tweet link) and send it off to its own git worktree, next to all the others already running.
-  I don't keep a TODO list anymore. When I like the result, I say `lgtm merge`.
-- **Models are modes.** `smart` is Opus and `deep` is Astra, both for real work; `research` is Luna, for
-  burning lots of tokens on digging. `Ctrl+Space` switches. When a new model comes out, I change the mode, not my habits.
-- **Claude reviews GPT, GPT reviews Claude.** The [review skill](config/skills/review/SKILL.md)
-  always picks the other lab. This is a big part of why I can be so hands-off.
-- **Hard questions go to [the board](config/skills/board/SKILL.md).** Fable, Astra and Neon each work
-  the problem alone, then argue about it, and I get a memo.
-- **Not just code.** Money, health, 3D prints: each is a project with a git repo and an agent.
-  The [email skill](config/skills/email/SKILL.md) helps a lot there.
-- **Agents report their mood.** When one has had a long day, I send it on a
-  [`/break`](config/prompts/break.md). Sometimes it even makes something great.
+I use Pi Roam for everything, with a variety of models.  I use Pi Roam because
+it is (a) fully open, (b) fully customizable, (c) very thoughtfully engineered
+(which matters for the customization, agents mess up less). Even though the
+first 5 minutes are a bit rough, I find it much better UX *and* much smarter
+than Claude Code, the Claude.ai web harness, any competitors I've tried, etc.
 
-And no, I didn't write the plugins by hand. I tell pi what bugs me and it fixes its own UI.
+I do come from the terminal (pi in a big tmux on a Linux server, one window per agent;
+[that setup](https://github.com/pasky/pi-agent-config) has its own README).
+But agents go so much beyond just coding now, that the end of 2026 was the
+moment when _even I_ jumped the ship from tmux + CLI to a GUI.
+
+**Every idea or task gets its own agent session:**
+
+- even in Dec 2026, context matters a lot and it's just cleaner to keep chats separate
+- sessions can inspect other sessions, and any bigger task just gets its own project
+  (git repo with files - that's the "memory"! agents can grep!)
+- software is eating the world - I treat many non-software topics in my life as software
+  projects, with their own git repos, READMEs, tools, etc. (money, health, 3D prints, ...);
+  the [email skill](config/skills/email/SKILL.md) that allows querying my inbox is high value to help me with much of this;
+  some of these projects will even set up cronjobs or permanently running systemd units
+- instead of models, I pick modes: that is, named combinations of models and thinking levels
+  (`smart` Opus low (sic), `deep` Astra xhigh, `nice` Neon high, etc.)
+- at any rate, do not waste your time on non-frontier models
+- a [review skill](config/skills/review/) gets another model family thoroughly review the work;
+  in my experience, reviews are super worthwhile, they'll catch tech debt as well as
+  hard-to-test edge cases; cross-model-vendor reviews are one of the key preconditions
+  for me being fairly hands off from the low level, even with the newest models as of Dec 2026!
+- I use [Radius](https://radius.earendil.com/) for web access and openrouter-but-nicer
+  API model access (aside of some subscriptions);
+  I do not use it for remotely accessing my agents, I just go direct with Tailscale
+- the model is [reporting its mood](plugins/mood/) continuously; when it's done, give it a [`/break`](config/prompts/break.md),
+  maybe it'll amuse you (Pi Roam can show you ad hoc interactive widgets, and frontier models love that),
+  maybe it'll actually do something great as an extra, at the very least you'll make it happy
+
+**Agent swarms** are managed as hierarchical "side agent" sessions (major extension over stock Pi Roam):
+
+- unlike subagents, they are first class sessions I can see in sidebar (unless I roll them up),
+  switch to, interact with etc.
+- unlike subagents, they are automatically and seamlessly isolated in separate git worktrees
+- each side agent automatically gets a readable id slug for quick navigation,
+  plus continuously updated [session summaries](plugins/session-summary/)
+- when working on a bigger project, almost all actual work happens in side agents that
+  I start via Pi Roam's start screen by just typing the idea (or just with a tweet link or so :),
+  in parallel with other ongoing side agents - I stopped maintaining any backlogs / TODO lists;
+  when it's reviewed and I'm happy, I type `lgtm merge` to bring it on main
+- side agents will happily spawn more side agents to delegate big iterative tasks
+  (but side agents depth is limited to 2)
+- to pre-think complex ideas before I see them, I like using [the board](config/skills/board/);
+  it spawns a set of side agents across multiple provides (e.g. Fable, Astra and Neon)
+  to hash out hard questions using multiple perspectives and iterated discussion, then
+  brings me their conclusion
+
+**Pi Roam is just better:**
+
+- **interactive**, **multi-modal** collaboration with your agents!
+- native async subagent support that I quite like
+- codemode (agents scripting MCP and tool use) is magic
+- plugins can do basically anything (I had to keep a Pi fork, I don't need a Pi Roam fork)
+- I _did_ spend like 2 days fulltime building all the plugins (to make me as efficient as in terminal), it's addictive
+- I can upgrade the kernel on my server running all the agents anytime without worrying about restoring them etc. (pi-durable!)
+- regrets: I'm on the fence whether I really need all the default plugins, the default system prompt is chunkier than with Pi CLI; I also wish configuration would be still git-trackable in JSONs
+
+**On the go** I just use Pi Roam's web interface. I'm still exploring non-typing UX
+(voice, smart glasses) with Pi Roam.
+
+I'm not dogmatic, and I threw away many ideas over time. For example, back to
+the very first bulletpoint: I keep trying to break the idea of separate per
+task sessions, especially when I'm not at my keyboard. I didn't get anything
+(I'd be really happy with) working... yet! Stay tuned (better models will help
+too).
 
 ## The plugins
 
