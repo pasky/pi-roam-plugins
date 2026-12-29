@@ -79,6 +79,7 @@ async function startPage(
 		model: ReturnType<typeof standInValue<ModelChoice | null>>;
 	},
 	colorScheme?: FixturePageOptions["colorScheme"],
+	failing = false,
 ) {
 	let servedAccounts = accounts;
 	let listCalls = 0;
@@ -134,6 +135,7 @@ async function startPage(
 							() => ({
 								list: async ({ providerId }) => {
 									listCalls++;
+									if (failing) throw new Error("Lookup failed");
 									const filtered =
 										providerId !== undefined
 											? servedAccounts.filter((a) => a.providerId === providerId)
@@ -169,6 +171,9 @@ async function startPage(
 	return {
 		...page,
 		listCalls: () => listCalls,
+		setFailing(next: boolean) {
+			failing = next;
+		},
 		setAccounts(next: SubscriptionAccount[]) {
 			servedAccounts = next;
 		},
@@ -186,6 +191,15 @@ it("hides the sidebar dock, footer gauge, and pacing legend when no supported pr
 	assert.ok(document.querySelector("[data-subscriptions-legend]") === null, "no legend when 0 accounts");
 	assert.ok(document.querySelector("[data-subscriptions-foot-gauge]") === null, "no footer gauge when 0 accounts");
 	assert.deepEqual(activePage.errors, []);
+});
+
+it("shows why instead of hiding while no check has succeeded, and recovers", async (t) => {
+	const activePage = await startPage(t, [RADIUS_ACCOUNT], "/", undefined, undefined, undefined, true);
+	const rail = () => document.querySelector<HTMLElement>("[data-subscriptions-rail]");
+	await waitFor(() => assert.match(rail()?.textContent ?? "", /could not|couldn.t/i));
+	activePage.setFailing(false);
+	await activePage.user.click(rail()!.querySelector<HTMLElement>("[data-subscriptions-refresh]")!);
+	await waitFor(() => assert.equal(rail()?.querySelectorAll("[data-subscription-account]").length, 1));
 });
 
 it("docks at the bottom of the sidebar, mounts a permanent rich-popover gauge beside Inbox, tracks the active chat provider, and stays visible when collapsed", async (t) => {

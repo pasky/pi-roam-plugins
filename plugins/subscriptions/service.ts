@@ -168,7 +168,11 @@ export function createSubscriptionService(options: SubscriptionServiceOptions) {
 			};
 		}
 
-		if ((await recheckKey()) !== key) return null;
+		if ((await recheckKey()) !== key) {
+			// The account went or changed meanwhile: its last reading goes too.
+			if (cache.get(cred.providerId)?.key === key) cache.delete(cred.providerId);
+			return null;
+		}
 
 		const cooldown = Math.max(cred.provider === "anthropic" ? 60_000 : 15_000, retryMs);
 		const at = now();

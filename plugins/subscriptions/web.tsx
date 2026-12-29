@@ -349,6 +349,8 @@ function SubscriptionsSessionCommands({ open }: SideCommandsProps<undefined>) {
 }
 
 interface SubscriptionPollState {
+	/** Accounts to show, or none known yet or for a reason: hidden only once a check found there are none. */
+	readonly visible: boolean;
 	readonly accounts: readonly SubscriptionAccount[];
 	readonly loading: boolean;
 	readonly error: string | undefined;
@@ -358,12 +360,14 @@ interface SubscriptionPollState {
 }
 
 type StoreSnapshot = {
+	/** A check has come back, so no accounts means there are none. */
+	readonly answered: boolean;
 	readonly accounts: readonly SubscriptionAccount[];
 	readonly loading: boolean;
 	readonly error: string | undefined;
 };
 
-const INITIAL_STORE: StoreSnapshot = { accounts: [], loading: false, error: undefined };
+const INITIAL_STORE: StoreSnapshot = { answered: false, accounts: [], loading: false, error: undefined };
 let sharedSnapshot: StoreSnapshot = INITIAL_STORE;
 let sharedInflight: AbortController | null = null;
 const storeListeners = new Set<() => void>();
@@ -420,11 +424,12 @@ function triggerSharedLoad(
 						nextAccounts.splice(index < 0 ? nextAccounts.length : index, 0, replacement);
 					}
 				}
-				publishStore({ accounts: nextAccounts, loading: false, error: undefined });
+				publishStore({ answered: true, accounts: nextAccounts, loading: false, error: undefined });
 			},
 			(err: unknown) => {
 				if (controller.signal.aborted && sharedInflight !== controller) return;
 				publishStore({
+					...sharedSnapshot,
 					accounts: sharedSnapshot.accounts.map((a) => (a.usage ? { ...a, stale: true } : a)),
 					loading: false,
 					error: err instanceof Error ? err.message : "Could not check subscriptions.",
@@ -497,8 +502,9 @@ function useSubscriptionsData(enabled: boolean): SubscriptionPollState {
 	const unavailableError = hold.kind === "failed" ? hold.error : hold.kind === "unavailable" ? hold.why : snap.error;
 
 	return {
+		visible: snap.accounts.length > 0 || !snap.answered || unavailableError !== undefined,
 		accounts: snap.accounts,
-		loading: snap.loading || (enabled && hold.kind === "loading" && snap.accounts.length === 0),
+		loading: snap.loading || (enabled && !snap.answered && unavailableError === undefined),
 		error: unavailableError,
 		now,
 		refresh: useCallback(() => {
@@ -751,7 +757,7 @@ function SubscriptionsBottomDockController({
 							/>
 						) : null}
 					</FootGaugeSlot>
-					{hasConnectedAccounts && railShown && !mount.collapsed
+					{state.visible && railShown && !mount.collapsed
 						? createPortal(
 								<div
 									className="pasky-subscriptions-root pasky-subscriptions-rail-pane"

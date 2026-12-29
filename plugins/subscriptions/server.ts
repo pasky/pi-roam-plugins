@@ -107,12 +107,15 @@ async function discoverProviderThings(callCtx: Ctx<PiRoamPrincipal>): Promise<re
 	const workspaces = await listLiveWorkspaces(callCtx);
 	const seen = new Set<ProviderId>();
 	const found: DiscoveredProviderThing[] = [];
+	let missed = workspaces.length === 0;
 
 	for (const workspace of workspaces) {
 		const things = await callCtx.get(ThingsList, { workspace, kind: NO_KIND, from: "here" }).catch(() => null);
-		if (things === null) continue;
-		const listed = await valueOnce(things.list, callCtx).catch(() => null);
-		if (listed === null) continue;
+		const listed = things && (await valueOnce(things.list, callCtx).catch(() => null));
+		if (!listed) {
+			missed = true;
+			continue;
+		}
 
 		for (const row of listed.rows) {
 			const provider = idOf(ModelProvider, row);
@@ -127,6 +130,8 @@ async function discoverProviderThings(callCtx: Ctx<PiRoamPrincipal>): Promise<re
 		}
 	}
 
+	// Said as a failure: an empty answer means there are no accounts, and hides the panel.
+	if (found.length === 0 && missed) throw new Error("Could not look up the connected accounts.");
 	return found;
 }
 

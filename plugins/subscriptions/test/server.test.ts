@@ -375,6 +375,10 @@ it("keeps the last reading when the caller that started a check leaves, and drop
 	assert.equal(joined?.usage?.windows[0]?.usedPercent, 25);
 	assert.equal(joined?.stale, true);
 	assert.equal((await poll(undefined, true))[0]?.stale, false);
+	// Disconnected while it is being checked.
+	now += 16_000;
+	let asked = 0;
+	assert.deepEqual(await poll(undefined, true, async () => (asked++ === 0 ? [...accounts] : [])), []);
 	accounts.length = 0;
 	assert.deepEqual(await poll(), []);
 });
