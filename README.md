@@ -13,16 +13,16 @@ TL;DR:
 - make it better at running many agents at once
 - milk all the GUI advantages while avoiding any compromises vs. tmux and Pi CLI
 
-I use Pi Roam for everything, with a variety of models.  I use Pi Roam because
+I use Pi Roam for everything, with a variety of models. I use Pi Roam because
 it is (a) fully open, (b) fully customizable, (c) very thoughtfully engineered
 (which matters for the customization, agents mess up less). Even though the
 first 5 minutes are a bit rough, I find it much better UX *and* much smarter
-than Claude Code, the Claude.ai web harness, any competitors I've tried, etc.
+than Claude Code, the Claude.ai web harness, or any other competitor I've tried.
 
 I do come from the terminal (pi in a big tmux on a Linux server, one window per agent;
 [that setup](https://github.com/pasky/pi-agent-config) has its own README).
-But agents go so much beyond just coding now, that the end of 2026 was the
-moment when _even I_ jumped the ship from tmux + CLI to a GUI.
+But agents go so much beyond just coding now that the end of 2026 was the
+moment when _even I_ jumped ship from tmux + CLI to a GUI.
 
 **Every idea or task gets its own agent session:**
 
@@ -31,17 +31,17 @@ moment when _even I_ jumped the ship from tmux + CLI to a GUI.
   (git repo with files - that's the "memory"! agents can grep!)
 - software is eating the world - I treat many non-software topics in my life as software
   projects, with their own git repos, READMEs, tools, etc. (money, health, 3D prints, ...);
-  the [email skill](config/skills/email/SKILL.md) that allows querying my inbox is high value to help me with much of this;
+  the [email skill](config/skills/email/SKILL.md) that allows querying my inbox is a high-value help with much of this;
   some of these projects will even set up cronjobs or permanently running systemd units
 - instead of models, I pick modes: that is, named combinations of models and thinking levels
   (`smart` Opus low (sic), `deep` Astra xhigh, `nice` Neon high, etc.)
 - at any rate, do not waste your time on non-frontier models
-- a [review skill](config/skills/review/) gets another model family thoroughly review the work;
+- a [review skill](config/skills/review/) gets another model family to thoroughly review the work;
   in my experience, reviews are super worthwhile, they'll catch tech debt as well as
   hard-to-test edge cases; cross-model-vendor reviews are one of the key preconditions
-  for me being fairly hands off from the low level, even with the newest models as of Dec 2026!
+  for me being fairly hands-off on the low level, even with the newest models as of Dec 2026!
 - I use [Radius](https://radius.earendil.com/) for web access and openrouter-but-nicer
-  API model access (aside of some subscriptions);
+  API model access (aside from some subscriptions);
   I do not use it for remotely accessing my agents, I just go direct with Tailscale
 - the model is [reporting its mood](plugins/mood/) continuously; when it's done, give it a [`/break`](config/prompts/break.md),
   maybe it'll amuse you (Pi Roam can show you ad hoc interactive widgets, and frontier models love that),
@@ -49,8 +49,8 @@ moment when _even I_ jumped the ship from tmux + CLI to a GUI.
 
 **Agent swarms** are managed as hierarchical "side agent" sessions (major extension over stock Pi Roam):
 
-- unlike subagents, they are first class sessions I can see in sidebar (unless I roll them up),
-  switch to, interact with etc.
+- unlike subagents, they are first-class sessions I can see in the sidebar (unless I roll them up),
+  switch to, interact with, etc.
 - unlike subagents, they are automatically and seamlessly isolated in separate git worktrees
 - each side agent automatically gets a readable id slug for quick navigation,
   plus continuously updated [session summaries](plugins/session-summary/)
@@ -59,9 +59,9 @@ moment when _even I_ jumped the ship from tmux + CLI to a GUI.
   in parallel with other ongoing side agents - I stopped maintaining any backlogs / TODO lists;
   when it's reviewed and I'm happy, I type `lgtm merge` to bring it on main
 - side agents will happily spawn more side agents to delegate big iterative tasks
-  (but side agents depth is limited to 2)
+  (but side agent depth is limited to 3)
 - to pre-think complex ideas before I see them, I like using [the board](config/skills/board/);
-  it spawns a set of side agents across multiple provides (e.g. Fable, Astra and Neon)
+  it spawns a set of side agents across multiple providers (e.g. Fable, Astra and Neon)
   to hash out hard questions using multiple perspectives and iterated discussion, then
   brings me their conclusion
 
@@ -71,16 +71,16 @@ moment when _even I_ jumped the ship from tmux + CLI to a GUI.
 - native async subagent support that I quite like
 - codemode (agents scripting MCP and tool use) is magic
 - plugins can do basically anything (I had to keep a Pi fork, I don't need a Pi Roam fork)
-- I _did_ spend like 2 days fulltime building all the plugins (to make me as efficient as in terminal), it's addictive
+- I _did_ spend like 2 days full-time building all the plugins (to make me as efficient as in the terminal), it's addictive
 - I can upgrade the kernel on my server running all the agents anytime without worrying about restoring them etc. (pi-durable!)
-- regrets: I'm on the fence whether I really need all the default plugins, the default system prompt is chunkier than with Pi CLI; I also wish configuration would be still git-trackable in JSONs
+- regrets: I'm on the fence whether I really need all the default plugins, the default system prompt is chunkier than with Pi CLI; I also wish the configuration were still git-trackable JSONs
 
 **On the go** I just use Pi Roam's web interface. I'm still exploring non-typing UX
 (voice, smart glasses) with Pi Roam.
 
 I'm not dogmatic, and I threw away many ideas over time. For example, back to
-the very first bulletpoint: I keep trying to break the idea of separate per
-task sessions, especially when I'm not at my keyboard. I didn't get anything
+the very first bullet point: I keep trying to break the idea of separate
+per-task sessions, especially when I'm not at my keyboard. I didn't get anything
 (I'd be really happy with) working... yet! Stay tuned (better models will help
 too).
 
@@ -119,7 +119,7 @@ Finished subagents stay one click away, in case you want to read what they reall
 
 ### Reading
 
-[**mono-prose**](plugins/mono-prose/README.md): highly readable chat (distinct bold, monospace tty vibes, wider (Wikipedia) transcript, even wider tables and code, shorter chat input)
+[**mono-prose**](plugins/mono-prose/README.md): highly readable chat (distinct bold, monospace tty vibes, wider (Wikipedia) transcript, even wider tables and code, shorter chat input).
 
 ![The same answer in default Pi Roam and in mono-prose](plugins/mono-prose/screenshot.png)
 
@@ -127,7 +127,7 @@ Finished subagents stay one click away, in case you want to read what they reall
 
 ![A shell command with its output and an edit with its diff, inline in the chat](docs/calls.png)
 
-[**quiet-work**](plugins/quiet-work/README.md): I like the highest level of detail in chat transcript, but text responses still must stand out visually from tool calls and thinking traces (including scrollbar ticks).
+[**quiet-work**](plugins/quiet-work/README.md): I like the highest level of detail in the chat transcript, but text responses still must stand out visually from tool calls and thinking traces (including scrollbar ticks).
 
 ![The same session without and with quiet-work: on the right, thoughts are indented and tool calls sit in flat cards](plugins/quiet-work/screenshot.png)
 
@@ -188,14 +188,14 @@ Tweaked <a href="https://github.com/rcarmo/pi-roam-plugins">Rui Carmo's</a> plug
 </td>
 <td width="50%" valign="top">
 <b><a href="plugins/cache-ttl/README.md">cache-ttl</a></b><br>
-A countdown above the prompt window to your prompt cache going cold, and a Pi CLI style cache notices in the chat.<br><br>
+A countdown above the prompt window to your prompt cache going cold, and Pi CLI style cache notices in the chat.<br><br>
 <img src="docs/cache.png" alt="Cache miss note below an answer and a five minute countdown above the prompt">
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
 <b><a href="plugins/compaction/README.md">compaction</a></b><br>
-Set per-model compaction policy. Basically, I want OpenAI models to have 1M context window, but compact at ~500k.<br><br>
+Set per-model compaction policy. Basically, I want OpenAI models to have a 1M context window, but compact at ~500k.<br><br>
 <img src="docs/compaction.png" alt="Compaction rule for one model">
 </td>
 <td width="50%" valign="top">
