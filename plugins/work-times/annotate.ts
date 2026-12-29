@@ -5,7 +5,7 @@
 import { callOf, clockOf, elapsedText, type RowName, type TimeBook, tookText } from "./time-book.ts";
 
 const TOOK = "--pasky-took";
-const TURN = "--pasky-turn";
+const STEP = "--pasky-step";
 
 /** The working line is among the last rows: what can stand below it is a running call's result and queued messages. */
 const LAST_ROWS = 12;
@@ -28,8 +28,8 @@ export type Going = {
 	readonly calls: ReadonlySet<string>;
 	/** When the message being written began. */
 	readonly writing: number | undefined;
-	/** When the turn going on began. */
-	readonly turn: number | undefined;
+	/** Whether a turn is going on. */
+	readonly turn: boolean;
 };
 
 /**
@@ -83,7 +83,7 @@ export function annotate(
 		const names: RowName[] = [];
 		let day = clockOf(now).day;
 		const rows = content.querySelectorAll<HTMLElement>(":scope > [data-row-key]");
-		content.toggleAttribute("data-pasky-turn", turn !== undefined);
+		content.toggleAttribute("data-pasky-turn", turn);
 		for (const [index, row] of rows.entries()) {
 			const name = { key: row.dataset.rowKey ?? "", anchor: row.dataset.scrollAnchor ?? "" };
 			names.push(name);
@@ -101,12 +101,13 @@ export function annotate(
 				put(row, "paskyAtShort", date + clock.short);
 			}
 			// The styles show it on the working line only.
-			const working = turn !== undefined && index >= rows.length - LAST_ROWS && name.key.startsWith("act:");
+			const working = turn && index >= rows.length - LAST_ROWS && name.key.startsWith("act:");
 			const call = callOf(name);
 			// A notice below a run's line makes Pi Roam take the run for over ("0s") while its last call still runs.
 			const still = name.key.startsWith("act:") && call !== undefined && calls.has(call);
 			row.toggleAttribute("data-pasky-still", still);
-			setText(row, TURN, working || (still && turn !== undefined) ? elapsedText(now - turn) : undefined);
+			const step = working || (still && turn) ? book.stepStart(call, calls, writing) : undefined;
+			setText(row, STEP, step === undefined ? undefined : elapsedText(now - step));
 			if (call === undefined || !/^[sc]:/.test(name.key)) continue;
 			const start = calls.has(call) ? book.startOf(call) : undefined;
 			const took =
@@ -117,7 +118,7 @@ export function annotate(
 						: elapsedText(now - start);
 			setText(row, TOOK, took);
 		}
-		if (calls.size > 0 || turn !== undefined) timer ??= setInterval(refresh, 1000);
+		if (calls.size > 0 || turn) timer ??= setInterval(refresh, 1000);
 		else {
 			clearInterval(timer);
 			timer = undefined;
@@ -150,7 +151,7 @@ export function annotate(
 				delete row.dataset.paskyAt;
 				delete row.dataset.paskyAtShort;
 				setText(row, TOOK, undefined);
-				setText(row, TURN, undefined);
+				setText(row, STEP, undefined);
 				delete row.dataset.paskyStill;
 			}
 		},

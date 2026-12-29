@@ -45,12 +45,19 @@ test("a row without a time asks for nothing; pages of rows never seen follow the
 	assert.equal(book.missing(rows, new Set(["-51", "51-"])), undefined);
 });
 
-test("a turn counts from its first entry with a time, once that entry was seen", () => {
+test("a step counts from its own start: the shown call's, else a running one's, the writing's, the last end", () => {
 	const book = new TimeBook();
-	book.add([entry(12, answer(3000, 0)), entry(11, { role: "user", timestamp: 2000 })]);
-	assert.equal(book.since(10), undefined);
-	book.add([entry(10), entry(9, { role: "user", timestamp: 1000 })]);
-	assert.equal(book.since(10), 2000);
+	const calls = [
+		{ type: "toolCall", id: "one" },
+		{ type: "toolCall", id: "two" },
+	];
+	book.add([entry(1, { role: "user", timestamp: 1000 }), entry(2, answer(2000, 500, ...calls))]);
+	book.started("one", 2600);
+	book.started("two", 4000);
+	assert.equal(book.stepStart("two", new Set(["one", "two"]), undefined), 4000);
+	assert.equal(book.stepStart("two", new Set(["one"]), undefined), 2600);
+	assert.equal(book.stepStart("two", new Set(), 9000), 9000);
+	assert.equal(book.stepStart("two", new Set(), undefined), 2500);
 });
 
 test("durations read short", () => {

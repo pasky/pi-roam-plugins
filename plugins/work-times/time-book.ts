@@ -43,6 +43,8 @@ export class TimeBook {
 	readonly #answers = new Map<number, number>();
 	/** When calls were seen to start. */
 	readonly #started = new Map<string, number>();
+	/** When the newest message seen was complete. */
+	#latest: number | undefined;
 
 	add(entries: readonly EntryRecord[]): void {
 		for (const entry of entries) {
@@ -50,6 +52,9 @@ export class TimeBook {
 			const message = entry.model?.[0] as StoredMessage | undefined;
 			this.#entries.set(entry.id, message?.timestamp);
 			if (message?.timestamp === undefined) continue;
+			// A result's timestamp is its end already.
+			const end = message.timestamp + (message.role === "assistant" ? (message.durationMs ?? 0) : 0);
+			this.#latest = Math.max(this.#latest ?? end, end);
 			if (message.role === "assistant") this.#assistant(entry.id, message.timestamp, message);
 			else if (message.role === "toolResult" && message.toolCallId !== undefined) {
 				this.#calls.set(message.toolCallId, {
@@ -73,19 +78,15 @@ export class TimeBook {
 		}
 	}
 
-	/** Whether entry `id` was seen. */
-	has(id: number): boolean {
-		return this.#entries.has(id);
-	}
-
-	/** When what began with entry `first` began: its time, or the next entry's that has one (a notice has none). */
-	since(first: number): number | undefined {
-		if (!this.#entries.has(first)) return undefined;
-		let next: number | undefined;
-		for (const [id, at] of this.#entries) {
-			if (id >= first && at !== undefined && (next === undefined || id < next)) next = id;
-		}
-		return next === undefined ? undefined : this.#entries.get(next);
+	/**
+	 * When the step going on began: `shown`, the call the working line shows, while it is among the `running` ones; else
+	 * the running one that began first; else the message being written (`writing`); else the end of what came last.
+	 */
+	stepStart(shown: string | undefined, running: ReadonlySet<string>, writing: number | undefined): number | undefined {
+		if (shown !== undefined && running.has(shown)) return this.startOf(shown);
+		const starts = [...running].map((id) => this.startOf(id)).filter((at) => at !== undefined);
+		if (starts.length > 0) return Math.min(...starts);
+		return writing ?? this.#latest;
 	}
 
 	/** Call `id` was seen to start at `at`; the first time counts. */

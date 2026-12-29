@@ -5,7 +5,7 @@ Shows how long things took and when they happened, right in the transcript (`pas
 ![Two tool calls with their durations, one still counting, and dim timestamps in the left margin](../../docs/times.png)
 
 - **Tool call durations:** at the end of each call's line, counting up while it runs. Pi Roam times whole runs itself, so this adds to the rows of single calls: detail level 4 (Every step), and at lower levels the calls that get a row of their own.
-- **The working line counts the whole turn:** from the message that began it, through all its steps, notices, messages sent into it, compactions and page reloads. Pi Roam's own count starts over with each new line. A run's line that is over still shows that run's own time.
+- **The working line times the step going on:** the command that is running, else the message being written. Pi Roam's own count there is the whole run's. A run's line that is over still shows that run's own time.
 - **Timestamps in the margin:** when each message, thought, tool call and answer happened, very dimly left of the text. The date stands above the first one of another day. Where the margin is slim they show hours and minutes, in small print where there is none; on a phone they are gone. They can't be selected or copied.
 
 Both kinds have a switch (the working line goes with the durations) in **Settings → Transcript**.

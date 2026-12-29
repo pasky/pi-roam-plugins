@@ -18,7 +18,7 @@ import { CallDurations, MarginTimestamps } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { CallDurationsPicker, MarginTimestampsPicker } from "./pickers.tsx";
 import { workTimesPlugin } from "./plugin.ts";
-import { type Missing, missingKey, type RowName, TimeBook } from "./time-book.ts";
+import { missingKey, type RowName, TimeBook } from "./time-book.ts";
 import "./work-times.css";
 
 const READ_VIEW = ["view"] as const;
@@ -43,12 +43,12 @@ function ConversationTimes({ session, conversation }: Where) {
 	const entries = view?.entries;
 	const tools = live?.tools;
 	const writing = live?.generation?.message?.timestamp;
-	/** The entry that began the turn going on: kept through its steps, messages sent into it and compactions. */
-	const first = live?.run?.first;
+	/** Whether a turn is going on: also between its steps, and through compactions. */
+	const turn = live?.run?.first !== undefined;
 
 	const anchor = useRef<HTMLSpanElement>(null);
 	const annotator = useRef<Annotator>(undefined);
-	const going = useRef<Going>({ calls: new Set(), writing: undefined, turn: undefined });
+	const going = useRef<Going>({ calls: new Set(), writing: undefined, turn: false });
 	const [book] = useState(() => new TimeBook());
 	const [asked] = useState(() => new Set<string>());
 	const loading = useRef(false);
@@ -58,9 +58,7 @@ function ConversationTimes({ session, conversation }: Where) {
 	const onRows = useEffectEvent((rows: readonly RowName[]) => {
 		const read = held?.can.read;
 		if (read === undefined || entries === undefined || loading.current) return;
-		const start: Missing | undefined =
-			first === undefined || book.has(first) ? undefined : { minEntry: first, order: "ascending" };
-		const page = start !== undefined && !asked.has(missingKey(start)) ? start : book.missing(rows, asked);
+		const page = book.missing(rows, asked);
 		if (page === undefined) return;
 		asked.add(missingKey(page));
 		loading.current = true;
@@ -68,7 +66,6 @@ function ConversationTimes({ session, conversation }: Where) {
 			loading.current = false;
 			// A failed page leaves its rows without times.
 			if (answer.kind === "done") book.add(answer.value.items as readonly EntryRecord[]);
-			if (first !== undefined) going.current = { ...going.current, turn: book.since(first) };
 			annotator.current?.refresh();
 		});
 	});
@@ -96,9 +93,9 @@ function ConversationTimes({ session, conversation }: Where) {
 			if (watched.current) book.started(tool.callId, Date.now());
 		}
 		if (entries !== undefined) watched.current = true;
-		going.current = { calls, writing, turn: first === undefined ? undefined : book.since(first) };
+		going.current = { calls, writing, turn };
 		annotator.current?.refresh();
-	}, [book, entries, tools, writing, first]);
+	}, [book, entries, tools, writing, turn]);
 
 	return <span aria-hidden="true" data-pasky-below-anchor="" hidden ref={anchor} />;
 }
