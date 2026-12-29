@@ -6,7 +6,9 @@ Pasky's plugins for [Pi Roam](https://pi.dev), the web home of the
 They make it denser, more keyboard-driven, and better at running many agents at once.
 Take all of them, or just the ones you like.
 
-![Pi Roam with the plugins: numbered sessions and nested side agents in the sidebar, a monospace answer, a mode and a mood by the prompt](docs/session.png)
+![A session running a 20-agent swarm: numbered sessions and quotas in the sidebar, inline tool calls, and a quoted reaction being typed on the right](docs/roam-swarm.jpg)
+
+![The session that wrote this README, with its preview open beside the chat](docs/roam-preview.jpg)
 
 ## How I use Pi Roam
 

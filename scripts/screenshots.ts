@@ -213,8 +213,8 @@ const answered = (text: string) =>
 		`[...document.querySelectorAll("[data-transcript-answer]")].some((answer) => answer.textContent.includes(${JSON.stringify(text)}))`,
 	);
 
-/** Saves `box` of the viewport (all of it by default) at twice its size, once what moves has come to rest. */
-async function shoot(name: string, box: Box = { x: 0, y: 0, width: VIEWPORT.width, height: VIEWPORT.height }) {
+/** Saves `box` of the viewport at twice its size, once what moves has come to rest. */
+async function shoot(name: string, box: Box) {
 	await new Promise((done) => setTimeout(done, 1500));
 	// A frame, or a dark picture has no edge on a dark page.
 	await page.browser.evaluate(`(() => {
@@ -271,7 +271,6 @@ Two side agents are still at it: one compares PETG with PLA, the other redraws t
 	await page.browser.click(`[data-coding-fold="${roam}"]`);
 	await page.browser.wait(`document.querySelectorAll("[data-pasky-side-agent-host]").length >= 5`);
 	await mouse("mouseMoved", 750, 520);
-	await shoot("session");
 	await shoot("sidebar", card(72));
 
 	await page.browser.size(NARROW);
