@@ -19,6 +19,9 @@ const ArchivedMention = defineMentionType<Subject>(
 	obj({ session: SessionId }),
 );
 
+const useTexts = () => useMessages(messages);
+type Translate = ReturnType<typeof useTexts>["t"];
+
 /** The lowest score listed: a substring. Letters merely in order would match most of a long archive. */
 const MATCH_MIN = 50;
 const ITEMS_MAX = 20;
@@ -40,7 +43,7 @@ function ArchivedSource({ query, purpose, base, report }: SourceProps<Subject>) 
 	const asked = purpose === "open" && base;
 	const hold = useHeld(ArchivedNames, asked ? {} : undefined, []);
 	const list = hold.kind === "ready" ? hold.held.plain.list : undefined;
-	const { t } = useMessages(messages);
+	const { t } = useTexts();
 	const { overlap } = useAction();
 	const run = useEffectEvent(overlap);
 	const [names, setNames] = useState<readonly ArchivedSession[]>();
@@ -63,30 +66,30 @@ function ArchivedSource({ query, purpose, base, report }: SourceProps<Subject>) 
 		if (!asked || lost) report({ query, items: [], done: true });
 		else if (failure !== undefined) report({ query, items: [], done: true, error: failure });
 		else if (names === undefined) report({ query, items: [], done: false });
-		else report({ query, items: matching(names, query, (place) => t("archivedIn", place)), done: true });
+		else report({ query, items: matching(names, query, t), done: true });
 	}, [asked, lost, failure, names, query, report, t]);
 	return null;
 }
 
-/** The best of `names` (newest first) for `query`, each just below a live session matching as well. */
-function matching(
-	names: readonly ArchivedSession[],
-	query: string,
-	hint: (place: string) => string,
-): readonly SourceItem<Subject>[] {
-	return (
-		names
-			.map(({ session, name, place }) => ({
-				key: session,
-				subject: { session },
-				label: name,
-				hint: hint(place),
-				score: rankLabel(query, name) - 1,
-			}))
-			.filter(({ label, score }) => label !== "" && score >= MATCH_MIN - 1)
-			.sort((a, b) => b.score - a.score)
-			.slice(0, ITEMS_MAX)
+/**
+ * The best of `names` (newest first) for `query`, each just below a live session matching as well. The menu takes 20
+ * from a source, so the last one says how many more there are.
+ */
+function matching(names: readonly ArchivedSession[], query: string, t: Translate): readonly SourceItem<Subject>[] {
+	const found = names
+		.map((each) => ({ ...each, score: rankLabel(query, each.name) - 1 }))
+		.filter(({ name, score }) => name !== "" && score >= MATCH_MIN - 1)
+		.sort((a, b) => b.score - a.score);
+	const more = found.length - ITEMS_MAX;
+	return found.slice(0, ITEMS_MAX).map(({ session, name, place, score }, at) => {
+		const hint = t("archivedIn", place);
+		return {
+			key: session,
+			subject: { session },
+			label: name,
+			hint: more > 0 && at === ITEMS_MAX - 1 ? t("moreArchived", hint, more) : hint,
 			// The menu orders equal scores by label: nudged apart, they stay newest first.
-			.map((item, at) => ({ ...item, score: item.score - at / 1_000 }))
-	);
+			score: score - at / 1_000,
+		};
+	});
 }

@@ -1,34 +1,42 @@
-// The page's search of archived sessions. Pi Roam's own `SessionSearch` answers for the live ones.
+// What the page asks: messages in live and archived sessions ranked together, and archived sessions' names.
 
 import type { Static } from "@earendil-works/pi-roam/v1";
 import {
 	arr,
+	bool,
 	int,
 	method,
+	nul,
 	obj,
 	PersonId,
 	QUERY_MAX,
 	Server,
 	SessionId,
 	str,
+	union,
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { MatchFields } from "@earendil-works/pi-roam/v1/search";
 import { searchArchivedPlugin } from "./plugin.ts";
 
-/** A matching message, its session's name, and the live place a restore puts the session back in. */
-const ArchivedHit = obj({ ...MatchFields, title: str(), parent: WorkspaceId });
-export type ArchivedHit = Static<typeof ArchivedHit>;
+/**
+ * A matching message with its session's name and the places above it below Global, top down; `archivedIn`: the live
+ * place a restore puts an archived session back in, `null` for a live session.
+ */
+const Hit = obj({ ...MatchFields, title: str(), path: arr(str()), archivedIn: union([WorkspaceId, nul()]) });
+export type Hit = Static<typeof Hit>;
 
-/** Searches the messages of the archived sessions the person holding it could restore or see in an archive list. */
-export const ArchivedSearch = searchArchivedPlugin.remote("sessions", {
+/** The hits shown, in how many sessions the words were found, and whether matches were left out (`cut`). */
+const Found = obj({ hits: arr(Hit), sessions: int({ min: 0 }), cut: bool() });
+export type Found = Static<typeof Found>;
+
+/** Searches the messages of the live sessions the person holding it may read and the archived ones they may see. */
+export const MessageSearch = searchArchivedPlugin.remote("messages", {
 	version: 1,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({ person: PersonId }),
-	methods: {
-		search: method(obj({ query: str({ max: QUERY_MAX }), limit: int({ min: 1, max: 100 }) }), arr(ArchivedHit)),
-	},
+	methods: { search: method(obj({ query: str({ max: QUERY_MAX }), limit: int({ min: 1, max: 100 }) }), Found) },
 });
 
 /** An archived session by name, with the live place it is in (`""`: Global). */
@@ -37,7 +45,7 @@ export type ArchivedSession = Static<typeof ArchivedSession>;
 
 /**
  * The names of every archived session the person holding it sees in their Archive list, the newest archived first. Apart
- * from `ArchivedSearch`, so it works without Pi Roam's private index.
+ * from `MessageSearch`, so it works without Pi Roam's private index.
  */
 export const ArchivedNames = searchArchivedPlugin.remote("names", {
 	version: 1,

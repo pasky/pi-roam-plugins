@@ -4,7 +4,7 @@ import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import { type Command, pageHold, useCommand, useComponent, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { TranscriptEntryLink } from "@earendil-works/pi-roam/v1/web/transcript";
 import { archivedNames } from "./archived-names.ts";
-import { ArchivedSearch } from "./contract.ts";
+import { MessageSearch } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { RestoreHold } from "./restore-hold.ts";
 import { SearchPage } from "./search-page.tsx";
@@ -18,7 +18,7 @@ const SearchMessages: Command = { id: "pi.search.messages", title: messages.mess
  */
 function SearchHold() {
 	const link = useComponent(TranscriptEntryLink);
-	const ready = useHeld(ArchivedSearch, {}, []).kind === "ready";
+	const ready = useHeld(MessageSearch, {}, []).kind === "ready";
 	useCommand(SearchMessages, link && ready ? () => ({ page: <SearchPage /> }) : undefined);
 	return null;
 }

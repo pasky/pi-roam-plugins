@@ -24,7 +24,7 @@ import {
 	testModelProvider,
 	thingsStore,
 } from "@earendil-works/pi-roam/v1/testing";
-import { ArchivedSearch } from "../contract.ts";
+import { MessageSearch } from "../contract.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const ARCHIVED = "[data-search-archived-hit]";
@@ -56,10 +56,9 @@ it("finds an archived session by message and by name, for those who may see it, 
 				{ principal: as },
 			);
 		const workspace = await make("Old purchase");
-		const session = sessionOf(workspace);
-		const search = (principal: typeof as) =>
+		const search = (principal: typeof as, limit = 5) =>
 			server.host.root(
-				async (ctx) => (await ctx.get(ArchivedSearch, {})).search({ query: "keyboard", limit: 5 }, ctx),
+				async (ctx) => (await ctx.get(MessageSearch, {})).search({ query: "keyboard", limit }, ctx),
 				context,
 				{ principal },
 			);
@@ -69,21 +68,21 @@ it("finds an archived session by message and by name, for those who may see it, 
 
 		await page.open(`/w/${store.pi}/${workspace}`);
 		await browser.wait(`document.querySelector("[data-transcript-answer]") !== null`);
-		assert.deepEqual(await search(as), [], "a live session is the stock search's");
-
 		await store.setArchived({ parent: store.pi, workspace, archived: true }, context);
 		const deadline = Date.now() + 10_000;
-		let hits = await search(as);
-		while (hits.length === 0 && Date.now() < deadline) {
-			await new Promise((done) => setTimeout(done, 100));
-			hits = await search(as);
-		}
+		const found = async () => (await search(as)).hits.map((hit) => `${hit.title} ${hit.archivedIn}`);
+		while ((await found()).length < 4 && Date.now() < deadline) await new Promise((done) => setTimeout(done, 100));
+		const [first, second, ...others] = await found();
 		assert.deepEqual(
-			hits.map(({ title, parent, session }) => ({ title, parent, session })),
-			[{ title: "Old purchase", parent: store.pi, session }],
+			[first, second].sort(),
+			["Chatty null", `Old purchase ${store.pi}`],
+			"each session's best first",
 		);
+		assert.deepEqual(others, ["Chatty null", "Chatty null"]);
+		assert.partialDeepStrictEqual(await search(as), { sessions: 2, cut: false });
+		assert.partialDeepStrictEqual(await search(as, 3), { sessions: 2, cut: true });
 		const stranger = await person(server, { name: "Stranger" }, context);
-		assert.deepEqual(await search(stranger), [], "no role there, no match");
+		assert.deepEqual((await search(stranger)).hits, [], "no role there, no match");
 
 		await page.open(`/w/${store.pi}?app=pi.coding.app`);
 		await browser.wait(`document.querySelector("[data-command-menu-button]") !== null`);
@@ -105,8 +104,11 @@ it("finds an archived session by message and by name, for those who may see it, 
 		await browser.click(command);
 		await browser.wait(`${RESULTS}.length === 4`);
 		const results = await browser.evaluate<string[]>(RESULTS);
-		assert.match(results[0]!, /^Chatty/);
-		assert.match(results[1]!, /^Old purchase · Archived.*I need a dumb keyboard/s, "above Chatty's other matches");
+		assert.ok(
+			results.slice(0, 2).some((text) => /^Old purchase · Archived.*I need a dumb keyboard/s.test(text)),
+			"above Chatty's other matches",
+		);
+		assert.match(await browser.text("[data-command-menu]"), /4 matches in 2 sessions/);
 		assert.equal(await browser.text(`${ARCHIVED} strong`), "keyboard");
 		await browser.click(ARCHIVED);
 		await arrived();
@@ -122,11 +124,7 @@ it("finds an archived session by message and by name, for those who may see it, 
 		await store.setArchived({ parent: store.pi, workspace, archived: true }, context);
 		await browser.back();
 		await browser.wait(`!location.pathname.includes("${workspace}")`);
-		assert.deepEqual(
-			(await search(as)).map((hit) => hit.session),
-			[session],
-			"Back restores nothing",
-		);
+		assert.ok((await found()).includes(`Old purchase ${store.pi}`), "Back restores nothing");
 		assert.deepEqual(browser.errors, []);
 	} finally {
 		await page.close(context);
