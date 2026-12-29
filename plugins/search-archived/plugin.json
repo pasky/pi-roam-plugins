@@ -4,5 +4,5 @@
 	"version": "0.1.0",
 	"title": "Search archived sessions",
 	"description": "Cmd+K and the sidebar search find archived sessions too, by name and by message; picking one restores and opens it.",
-	"requires": ["pi.commands", "pi.mentions", "pi.search", "pi.sessions", "pi.transcript"]
+	"requires": ["pi.coding", "pi.commands", "pi.mentions", "pi.search", "pi.sessions", "pi.transcript"]
 }

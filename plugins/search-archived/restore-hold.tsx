@@ -5,6 +5,7 @@
 
 import { Button, Stack, Text } from "@earendil-works/elanor-react";
 import { ArchivedPlace, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { CodingApp } from "@earendil-works/pi-roam/v1/coding";
 import {
 	ErrorLine,
 	type Links,
@@ -25,6 +26,12 @@ import "./restore.css";
 
 /** No view is registered by this id: only our own links carry it. */
 export const RestoreView = searchArchivedPlugin.view("restore");
+
+/**
+ * Named outright, as entry links do: no app draws the restore address, so a link from there would show the session bare,
+ * without the sidebar.
+ */
+const IN_CODING = { kind: "app", app: CodingApp } as const;
 
 type Entry = Pick<TranscriptEntryLinkProps, "conversation" | "entry">;
 
@@ -53,7 +60,13 @@ export function RestoreHold() {
 	const { workspace } = route.target;
 	const entry = entryOf(route.piece);
 	if (entry === undefined)
-		return <Restore href={links.href({ kind: "workspace", workspace })} key={workspace} workspace={workspace} />;
+		return (
+			<Restore
+				href={links.href({ kind: "workspace", workspace }, IN_CODING)}
+				key={workspace}
+				workspace={workspace}
+			/>
+		);
 	return (
 		<TranscriptEntryLink {...entry} session={workspace as SessionId}>
 			{(href) => <Restore href={href} key={workspace} workspace={workspace} />}

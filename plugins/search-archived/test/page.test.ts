@@ -97,6 +97,8 @@ it("finds an archived session by message and by name, for those who may see it, 
 			await browser.wait(`location.pathname.startsWith("/w/") && location.pathname.includes("${workspace}")`);
 			await browser.wait(`document.querySelector("[data-transcript-answer]") !== null`);
 			await browser.wait(`document.querySelector("[data-command-menu]") === null`);
+			await browser.wait(`document.querySelector("[data-coding-places]") !== null`);
+			assert.equal(await browser.evaluate(`new URL(location.href).searchParams.get("view")`), null);
 		};
 		await ask("keyboard");
 		const command = `[data-command-row="Search messages for “keyboard”"]`;
@@ -115,6 +117,8 @@ it("finds an archived session by message and by name, for those who may see it, 
 		await arrived();
 
 		// By its name, from the sidebar's search button.
+		// With no app that places open with, an address naming none shows a session bare, without the sidebar.
+		await store.setOpensWith({ workspace: store.pi, opensWith: null }, context);
 		await page.open(`/w/${store.pi}?app=pi.coding.app`);
 		await store.setArchived({ parent: store.pi, workspace, archived: true }, context);
 		await ask("purchase");
