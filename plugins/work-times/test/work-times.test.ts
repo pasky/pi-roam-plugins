@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { EntryRecord } from "@earendil-works/pi-roam/v1/web";
-import { elapsedText, type RowName, TimeBook, tookText } from "../time-book.ts";
+import { elapsedText, partTexts, type RowName, TimeBook, tookText } from "../time-book.ts";
 
 const entry = (id: number, message?: object) =>
 	({ id, kind: "x", ...(message === undefined ? {} : { model: [message] }) }) as unknown as EntryRecord;
@@ -15,7 +15,18 @@ const row = (key: string, anchor = key): RowName => ({ key, anchor });
 
 test("a call starts when its answer is complete, then when seen, then as its result measured it", () => {
 	const book = new TimeBook();
-	book.add([entry(1, answer(1000, 500, { type: "thinking" }, { type: "text" }, { type: "toolCall", id: "call|1" }))]);
+	book.add([
+		entry(
+			1,
+			answer(
+				1000,
+				500,
+				{ type: "thinking", thinking: "hm" },
+				{ type: "text", text: "so" },
+				{ type: "toolCall", id: "call|1" },
+			),
+		),
+	]);
 	assert.deepEqual(book.of(row("s:call|1")), { at: 1500 });
 	book.started("call|1", 1600);
 	book.started("call|1", 9999);
@@ -25,11 +36,14 @@ test("a call starts when its answer is complete, then when seen, then as its res
 	assert.deepEqual(book.of(row("act:e:9", "run:call|1")), { at: 1700, tookMs: 3300 });
 });
 
-test("a thought stands at its message's start, the text after it at the end; one still streaming at its start", () => {
+test("a thought stands at its message's start, and so does the text after it", () => {
 	const book = new TimeBook();
-	book.add([entry(1, answer(1000, 500, { type: "thinking" }, { type: "text" })), entry(2, answer(3000, 500))]);
+	book.add([
+		entry(1, answer(1000, 500, { type: "thinking", thinking: "hm" }, { type: "text", text: "so" })),
+		entry(2, answer(3000, 500)),
+	]);
 	assert.deepEqual(book.of(row("th:1")), { at: 1000 });
-	assert.deepEqual(book.of(row("a:1000", "entry:1")), { at: 1500 });
+	assert.deepEqual(book.of(row("a:1000", "entry:1")), { at: 1000 });
 	assert.deepEqual(book.of(row("a:3000", "entry:2")), { at: 3000 });
 	assert.deepEqual(book.of(row("a:7000")), { at: 7000 });
 	assert.deepEqual(book.of(row("act:e:9", "run:t:1000")), { at: 1000 });
@@ -45,19 +59,63 @@ test("a row without a time asks for nothing; pages of rows never seen follow the
 	assert.equal(book.missing(rows, new Set(["-51", "51-"])), undefined);
 });
 
-test("a step counts from its own start: the shown call's, else a running one's, the writing's, the last end", () => {
+const think = { type: "thinking", thinking: "hm" };
+const call = (id: string) => ({ type: "toolCall", id });
+const result = (id: number, toolCallId: string, timestamp: number, durationMs?: number) =>
+	entry(id, { role: "toolResult", toolCallId, timestamp, durationMs });
+
+test("a line's total covers all its steps, and its parts add up to it", () => {
 	const book = new TimeBook();
-	const calls = [
-		{ type: "toolCall", id: "one" },
-		{ type: "toolCall", id: "two" },
-	];
-	book.add([entry(1, { role: "user", timestamp: 1000 }), entry(2, answer(2000, 500, ...calls))]);
-	book.started("one", 2600);
-	book.started("two", 4000);
-	assert.equal(book.stepStart("two", new Set(["one", "two"]), undefined), 4000);
-	assert.equal(book.stepStart("two", new Set(["one"]), undefined), 2600);
-	assert.equal(book.stepStart("two", new Set(), 9000), 9000);
-	assert.equal(book.stepStart("two", new Set(), undefined), 2500);
+	book.add([
+		entry(1, { role: "user", timestamp: 0 }),
+		entry(2, answer(0, 20_000, think, call("test"))),
+		result(3, "test", 80_000, 60_000),
+		entry(4, answer(80_000, 14_000, think, call("commit"))),
+		result(5, "commit", 106_000, 12_000),
+	]);
+	assert.deepEqual(book.blockOf(row("act:e:1", "run:commit")), {
+		cut: false,
+		at: 0,
+		total: { ms: 106_000, tools: 72_000, model: 34_000, other: 0 },
+	});
+	// A result shown in between makes two lines of it.
+	assert.equal(book.blockOf(row("act:e:1", "run:test"))?.total?.ms, 80_000);
+	assert.equal(book.blockOf(row("act:r:test", "run:commit"))?.total?.ms, 26_000);
+	assert.deepEqual(partTexts(106_000, [34_000, 72_000, 0]), ["34s", "1m 12s", "0s"]);
+	assert.deepEqual(partTexts(20_000, [9_600, 9_600, 800]), ["10s", "9s", "1s"]);
+});
+
+test("overlapping calls count once; a message's time counts on one line only; a call never run on none", () => {
+	const book = new TimeBook();
+	book.add([
+		entry(1, { role: "user", timestamp: 0 }),
+		entry(2, answer(0, 5000, think, { type: "text", text: "so" }, call("a"), call("b"), call("never"))),
+		result(3, "a", 65_000, 60_000),
+		result(4, "b", 75_000, 60_000),
+		result(5, "never", 75_000),
+	]);
+	assert.equal(book.blockOf(row("act:e:1", "run:t:0"))?.total?.ms, 5000);
+	assert.deepEqual(book.blockOf(row("act:a:0", "run:never")), {
+		cut: false,
+		at: 5000,
+		total: { ms: 70_000, tools: 70_000, model: 0, other: 0 },
+	});
+});
+
+test("a line whose first steps aren't loaded has no total, and asks for them", () => {
+	const book = new TimeBook();
+	book.add([entry(7, answer(0, 1000, think, call("a"))), result(8, "a", 3000, 2000)]);
+	const line = row("act:e:1", "run:a");
+	assert.equal(book.blockOf(line)?.total, undefined);
+	assert.deepEqual(book.missing([line], new Set()), { maxEntry: 7, order: "descending" });
+});
+
+test("a running call not seen to start has no time if it may have waited for another", () => {
+	const book = new TimeBook();
+	book.add([entry(1, answer(0, 1000, call("a"), call("b")))]);
+	assert.equal(book.startOf("b"), 1000);
+	book.add([result(2, "a", 60_000, 59_000)]);
+	assert.equal(book.startOf("b"), undefined);
 });
 
 test("durations read short", () => {

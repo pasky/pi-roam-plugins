@@ -15,10 +15,16 @@ import { messages } from "./messages.ts";
 
 const NO_CALLS: readonly NestedCall[] = [];
 
+/** As work-times and the steps view write it. */
 function formatDuration(ms: number | undefined): string | undefined {
 	if (ms === undefined) return undefined;
 	if (ms < 1000) return `${Math.round(ms)}ms`;
-	return `${(ms / 1000).toFixed(1)}s`;
+	if (ms < 10_000) return `${(Math.floor(ms / 100) / 10).toFixed(1)}s`;
+	const seconds = Math.floor(ms / 1000);
+	const two = (value: number) => String(value).padStart(2, "0");
+	if (seconds < 60) return `${seconds}s`;
+	if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${two(seconds % 60)}s`;
+	return `${Math.floor(seconds / 3600)}h ${two(Math.floor(seconds / 60) % 60)}m`;
 }
 
 /** Inline transcript preview for a codemode script call: code, nested calls summary, and output. */

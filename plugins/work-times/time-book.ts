@@ -13,13 +13,31 @@ type StoredMessage = {
 	readonly content?: unknown;
 };
 
+/** A part of a model message's content. */
+type Part = { readonly type?: string; readonly id?: string; readonly text?: string; readonly thinking?: string };
+
 type Call = {
 	/** The entry that told of it last. */
 	readonly entry: number;
-	/** When the answer that made it was complete: the earliest it can have started. */
+	/** The entry of the message that made it. */
+	readonly by?: number;
+	/** When that message was complete: the earliest it can have started. */
 	readonly made?: number;
 	readonly ended?: number;
 	readonly tookMs?: number;
+};
+
+/** A model message: its time, and its steps in the order the transcript shows them. */
+type Message = { readonly start: number; readonly end: number; readonly steps: readonly string[] };
+
+type Span = readonly [start: number, end: number];
+
+/** A line's steps: when they began, and once all are over how long they took and what that was spent on. */
+export type Block = {
+	readonly at?: number;
+	readonly total?: { readonly ms: number; readonly model: number; readonly tools: number; readonly other: number };
+	/** The loaded entries begin within it. */
+	readonly cut: boolean;
 };
 
 /** What a row shows: when it happened, and for a tool call how long it took. */
@@ -39,22 +57,26 @@ export class TimeBook {
 	/** Every entry seen, with its time where it has one. */
 	readonly #entries = new Map<number, number | undefined>();
 	readonly #calls = new Map<string, Call>();
-	/** Answers' texts by their message's start, which their rows' keys carry. */
-	readonly #answers = new Map<number, number>();
-	/** When calls were seen to start. */
-	readonly #started = new Map<string, number>();
-	/** When the newest message seen was complete. */
-	#latest: number | undefined;
+	/** The entries' ids, the newest first. */
+	#newest: readonly number[] = [];
+	readonly #messages = new Map<number, Message>();
+	/** Entries that end a line: neither a model message, a tool result nor a system prompt. */
+	readonly #bounds = new Set<number>();
+	/** When calls were seen to start, by id. */
+	readonly #started: Map<string, number>;
+
+	constructor(started = new Map<string, number>()) {
+		this.#started = started;
+	}
 
 	add(entries: readonly EntryRecord[]): void {
 		for (const entry of entries) {
 			if (this.#entries.has(entry.id)) continue;
 			const message = entry.model?.[0] as StoredMessage | undefined;
 			this.#entries.set(entry.id, message?.timestamp);
+			if (message?.role !== "assistant" && message?.role !== "toolResult" && entry.kind !== "pi.system")
+				this.#bounds.add(entry.id);
 			if (message?.timestamp === undefined) continue;
-			// A result's timestamp is its end already.
-			const end = message.timestamp + (message.role === "assistant" ? (message.durationMs ?? 0) : 0);
-			this.#latest = Math.max(this.#latest ?? end, end);
 			if (message.role === "assistant") this.#assistant(entry.id, message.timestamp, message);
 			else if (message.role === "toolResult" && message.toolCallId !== undefined) {
 				this.#calls.set(message.toolCallId, {
@@ -65,28 +87,81 @@ export class TimeBook {
 				});
 			}
 		}
+		if (this.#newest.length !== this.#entries.size) this.#newest = [...this.#entries.keys()].sort((a, b) => b - a);
 	}
 
 	#assistant(entry: number, start: number, message: StoredMessage): void {
 		const end = start + (message.durationMs ?? 0);
-		const parts = Array.isArray(message.content) ? (message.content as { type?: string; id?: string }[]) : [];
-		// Text after a thought came at the message's end rather than its start, where the thought already stands.
-		this.#answers.set(start, parts.some((part) => part.type === "thinking") ? end : start);
+		const parts = Array.isArray(message.content) ? (message.content as Part[]) : [];
+		const steps: string[] = [];
+		if (parts.some((part) => part.type === "thinking" && part.thinking?.trim())) steps.push(`t:${start}`);
+		if (parts.some((part) => part.type === "text" && part.text?.trim())) steps.push(`w:${start}`);
 		for (const part of parts) {
 			if (part.type !== "toolCall" || part.id === undefined) continue;
-			this.#calls.set(part.id, { entry, ...this.#calls.get(part.id), made: end });
+			steps.push(part.id);
+			this.#calls.set(part.id, { entry, ...this.#calls.get(part.id), by: entry, made: end });
 		}
+		this.#messages.set(entry, { start, end, steps });
+	}
+
+	/** How long step `id` took: a call as measured, a thought or text its whole message (its parts have no times). */
+	tookOf(id: string): number | undefined {
+		const at = /^[tw]:(\d+)$/.exec(id)?.[1];
+		if (at === undefined) return this.#calls.get(id)?.tookMs;
+		for (const message of this.#messages.values())
+			if (message.start === Number(at)) return message.end - message.start;
+		return undefined;
 	}
 
 	/**
-	 * When the step going on began: `shown`, the call the working line shows, while it is among the `running` ones; else
-	 * the running one that began first; else the message being written (`writing`); else the end of what came last.
+	 * The steps of line `row` (`act:<key of the row before>`, anchored to its last step), `undefined` with none known.
+	 * They reach back to the row before or an entry that ends a line. A message's time counts where its first step is.
 	 */
-	stepStart(shown: string | undefined, running: ReadonlySet<string>, writing: number | undefined): number | undefined {
-		if (shown !== undefined && running.has(shown)) return this.startOf(shown);
-		const starts = [...running].map((id) => this.startOf(id)).filter((at) => at !== undefined);
-		if (starts.length > 0) return Math.min(...starts);
-		return writing ?? this.#latest;
+	blockOf(row: RowName): Block | undefined {
+		const last = /^run:(.+)$/s.exec(row.anchor)?.[1];
+		if (last === undefined) return undefined;
+		const key = row.key.slice("act:".length);
+		const thought = this.#entries.get(Number(/^th:(\d+)$/.exec(key)?.[1]));
+		const before = thought === undefined ? stepBefore(key) : `t:${thought}`;
+		const model: Span[] = [];
+		const tools: Span[] = [];
+		let found = false;
+		let cut = true;
+		let first: string | undefined;
+		walk: for (const entry of this.#newest) {
+			if (this.#bounds.has(entry)) {
+				if (!found) continue;
+				cut = false;
+				break;
+			}
+			const message = this.#messages.get(entry);
+			if (message === undefined) continue;
+			for (const [index, step] of [...message.steps.entries()].reverse()) {
+				found ||= step === last;
+				if (!found) continue;
+				if (step === before) {
+					cut = false;
+					break walk;
+				}
+				first = step;
+				const call = this.#calls.get(step);
+				if (call?.ended !== undefined && call.tookMs !== undefined)
+					tools.push([call.ended - call.tookMs, call.ended]);
+				if (index === 0) model.push([message.start, message.end]);
+			}
+		}
+		if (first === undefined) return undefined;
+		const spans = [...model, ...tools];
+		if (spans.length === 0) {
+			const at = this.startOf(first);
+			return { cut, ...(at === undefined ? {} : { at }) };
+		}
+		const at = Math.min(...spans.map(([start]) => start));
+		if (cut) return { cut, at };
+		const ms = Math.max(...spans.map(([, end]) => end)) - at;
+		const busy = lengthOf(spans);
+		const inTools = lengthOf(tools);
+		return { cut, at, total: { ms, tools: inTools, model: busy - inTools, other: ms - busy } };
 	}
 
 	/** Call `id` was seen to start at `at`; the first time counts. */
@@ -98,7 +173,13 @@ export class TimeBook {
 	startOf(id: string): number | undefined {
 		const call = this.#calls.get(id);
 		if (call?.ended !== undefined && call.tookMs !== undefined) return call.ended - call.tookMs;
-		return this.#started.get(id) ?? call?.made ?? call?.ended;
+		const seen = this.#started.get(id);
+		if (seen !== undefined || call?.by === undefined) return seen;
+		// Not seen to start: right after its message, unless it may have waited for another call of it.
+		const others = this.#messages.get(call.by)?.steps ?? [];
+		return others.some((other) => other !== id && this.#calls.get(other)?.ended !== undefined)
+			? undefined
+			: call.made;
 	}
 
 	/** What `row` shows; `undefined` when its entry was never seen, nothing in it when the row has no time. */
@@ -113,12 +194,9 @@ export class TimeBook {
 				...(known.tookMs === undefined ? {} : { tookMs: known.tookMs }),
 			};
 		}
+		// A message's start, also for its text: when that began isn't recorded.
 		const answer = /^(?:a|run:[tw]):(\d+)/.exec(row.key.startsWith("a:") ? row.key : row.anchor);
-		if (answer !== null) {
-			const start = Number(answer[1]);
-			// Before its entry is seen (still streaming), its start will do.
-			return { at: row.key.startsWith("a:") ? (this.#answers.get(start) ?? start) : start };
-		}
+		if (answer !== null) return { at: Number(answer[1]) };
 		const entry = entryOf(row);
 		if (entry === undefined) return {};
 		if (!this.#entries.has(entry)) return undefined;
@@ -145,6 +223,10 @@ export class TimeBook {
 				}
 				if (page !== undefined && !asked.has(missingKey(page))) return page;
 			}
+			if (row.key.startsWith("act:") && !/^act:(?:edge$|gap:)/.test(row.key) && this.blockOf(row)?.cut) {
+				const page: Missing = { maxEntry: Math.min(...this.#entries.keys()), order: "descending" };
+				if (!asked.has(missingKey(page))) return page;
+			}
 			before = entry ?? before;
 		}
 		return undefined;
@@ -169,6 +251,34 @@ export function callOf(row: RowName): string | undefined {
 function entryOf(row: RowName): number | undefined {
 	const id = /^(?:th|e|m|stop|fail):(\d+)$/.exec(row.key)?.[1] ?? /^entry:(\d+)$/.exec(row.anchor)?.[1];
 	return id === undefined ? undefined : Number(id);
+}
+
+/** The step row `key` shows last, where it is one of a message's (an entry's row ends a line by itself). */
+function stepBefore(key: string): string | undefined {
+	const answer = /^a:(\d+)/.exec(key)?.[1];
+	if (answer !== undefined) return `w:${answer}`;
+	return /^(?:s|c|r|rn):(.+)$/s.exec(key)?.[1] ?? /^n:(.+)\/c[^/]*$/s.exec(key)?.[1];
+}
+
+/** How long `spans` last together, overlaps counted once. */
+function lengthOf(spans: readonly Span[]): number {
+	let length = 0;
+	let reached = Number.NEGATIVE_INFINITY;
+	for (const [start, end] of [...spans].sort((a, b) => a[0] - b[0])) {
+		length += Math.max(0, end - Math.max(start, reached));
+		reached = Math.max(reached, end);
+	}
+	return length;
+}
+
+/** `parts` of `total` as texts in its precision, rounded so that they add up to what the total shows. */
+export function partTexts(total: number, parts: readonly number[]): readonly string[] {
+	const unit = total < 1000 ? 1 : total < 10_000 ? 100 : 1000;
+	const units = parts.map((part) => Math.floor(part / unit));
+	let left = Math.floor(total / unit) - units.reduce((sum, part) => sum + part, 0);
+	const byRest = parts.map((part, index) => ({ index, rest: part % unit })).sort((a, b) => b.rest - a.rest);
+	for (const { index } of byRest) if (left-- > 0) units[index]!++;
+	return units.map((count) => (unit === 1000 ? elapsedText(count * unit) : tookText(count * unit)));
 }
 
 const two = (value: number) => String(value).padStart(2, "0");

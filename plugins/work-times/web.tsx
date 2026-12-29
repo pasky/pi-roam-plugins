@@ -9,6 +9,7 @@ import {
 	pageHold,
 	useAction,
 	useHeld,
+	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
 import { preferenceView, usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { type ComposerButtonProps, composerPart } from "@earendil-works/pi-roam/v1/web/transcript";
@@ -23,6 +24,8 @@ import "./work-times.css";
 
 const READ_VIEW = ["view"] as const;
 const PAGE = 100;
+/** When calls were seen to start, kept as sessions are switched. */
+const STARTED = new Map<string, number>();
 
 type Where = {
 	readonly session: NonNullable<ComposerButtonProps["where"]["session"]>;
@@ -43,16 +46,25 @@ function ConversationTimes({ session, conversation }: Where) {
 	const entries = view?.entries;
 	const tools = live?.tools;
 	const writing = live?.generation?.message?.timestamp;
-	/** Whether a turn is going on: also between its steps, and through compactions. */
-	const turn = live?.run?.first !== undefined;
+	const thinking =
+		live?.generation?.message?.content.some((part) => part.type === "thinking" && part.thinking.trim() !== "") ??
+		false;
 
 	const anchor = useRef<HTMLSpanElement>(null);
 	const annotator = useRef<Annotator>(undefined);
-	const going = useRef<Going>({ calls: new Set(), writing: undefined, turn: false });
-	const [book] = useState(() => new TimeBook());
+	const going = useRef<Going>({ calls: new Set(), writing: undefined, thinking: false });
+	const [book] = useState(() => new TimeBook(STARTED));
 	const [asked] = useState(() => new Set<string>());
 	const loading = useRef(false);
-	const watched = useRef(false);
+	/** The calls running when last looked, once looked. */
+	const ran = useRef<ReadonlySet<string>>(undefined);
+	const { t } = useMessages(messages);
+	const words = useEffectEvent(() => ({
+		total: t("total"),
+		model: t("partModel"),
+		tools: t("partTools"),
+		other: t("partOther"),
+	}));
 
 	/** Asks for the times of rows older than the live window, a page at a time. */
 	const onRows = useEffectEvent((rows: readonly RowName[]) => {
@@ -77,6 +89,7 @@ function ConversationTimes({ session, conversation }: Where) {
 			String(conversation),
 			book,
 			() => going.current,
+			() => words(),
 			(rows) => onRows(rows),
 		);
 		annotator.current = made;
@@ -89,13 +102,13 @@ function ConversationTimes({ session, conversation }: Where) {
 		for (const tool of tools ?? []) {
 			if (tool.status === "pending" || tool.status === "done") continue;
 			calls.add(tool.callId);
-			// One already running when the page came started at a time unknown: the book has the earliest it can be.
-			if (watched.current) book.started(tool.callId, Date.now());
+			// Seen to start: not one already running when the page came.
+			if (ran.current !== undefined && !ran.current.has(tool.callId)) book.started(tool.callId, Date.now());
 		}
-		if (entries !== undefined) watched.current = true;
-		going.current = { calls, writing, turn };
+		if (entries !== undefined) ran.current = calls;
+		going.current = { calls, writing, thinking };
 		annotator.current?.refresh();
-	}, [book, entries, tools, writing, turn]);
+	}, [book, entries, tools, writing, thinking]);
 
 	return <span aria-hidden="true" data-pasky-below-anchor="" hidden ref={anchor} />;
 }

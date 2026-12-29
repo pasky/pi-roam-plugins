@@ -2,13 +2,11 @@
 // draws the rows, and generated content stays out of selections and copies. Reads no layout but in a resize observer,
 // where it is fresh: measuring a row off screen would lay it out.
 
-import { callOf, clockOf, elapsedText, type RowName, type TimeBook, tookText } from "./time-book.ts";
+import { callOf, clockOf, elapsedText, partTexts, type RowName, type TimeBook, tookText } from "./time-book.ts";
 
 const TOOK = "--pasky-took";
-const STEP = "--pasky-step";
-
-/** The working line is among the last rows: what can stand below it is a running call's result and queued messages. */
-const LAST_ROWS = 12;
+const LINE = "--pasky-line";
+const PARTS = "--pasky-parts";
 
 /** The least room left of the text for each form, the widest first (`work-times.css` sets their sizes). */
 const FORMS = [
@@ -23,13 +21,21 @@ export type Annotator = {
 	stop(): void;
 };
 
+/** The words of a line that is over. */
+export type Words = {
+	readonly total: string;
+	readonly model: string;
+	readonly tools: string;
+	readonly other: string;
+};
+
 export type Going = {
 	/** The calls running now, by id. */
 	readonly calls: ReadonlySet<string>;
 	/** When the message being written began. */
 	readonly writing: number | undefined;
-	/** Whether a turn is going on. */
-	readonly turn: boolean;
+	/** Whether that message has thinking, which the line above its text shows. */
+	readonly thinking: boolean;
 };
 
 /**
@@ -41,6 +47,7 @@ export function annotate(
 	conversation: string,
 	book: TimeBook,
 	going: () => Going,
+	words: () => Words,
 	onRows: (rows: readonly RowName[]) => void,
 ): Annotator {
 	let content: HTMLElement | null = null;
@@ -66,30 +73,52 @@ export function annotate(
 		rowsChange.disconnect();
 		content = null;
 		const selector = `[data-transcript="${CSS.escape(conversation)}"] [data-selectable]`;
-		for (let around = anchor.parentElement; around !== null && content === null; around = around.parentElement)
+		for (let around = anchor.parentElement; around !== null && content === null; around = around.parentElement) {
 			content = around.querySelector<HTMLElement>(selector);
+			if (around.matches("[data-coding-session], [data-subagents-pane]")) break;
+		}
 		if (content === null) return;
 		rooms.observe(content);
 		if (content.parentElement !== null) rooms.observe(content.parentElement);
-		rowsChange.observe(content, { childList: true });
+		rowsChange.observe(content, {
+			childList: true,
+			subtree: true,
+			attributes: true,
+			// Which step a line shows, and the last one it has.
+			attributeFilter: ["data-value", "data-scroll-anchor"],
+		});
+	};
+
+	/** How long step `id` has been going, or took; none before it starts or when its start isn't known. */
+	const stepText = (id: string, now: number): string | undefined => {
+		const { calls, writing } = going();
+		const start = calls.has(id)
+			? book.startOf(id)
+			: id === `t:${writing}` || id === `w:${writing}`
+				? writing
+				: undefined;
+		if (start !== undefined) return elapsedText(now - start);
+		const took = calls.has(id) ? undefined : book.tookOf(id);
+		return took === undefined ? undefined : tookText(took);
 	};
 
 	const write = () => {
 		frame = undefined;
 		find();
 		if (content === null) return;
-		const { calls, writing, turn } = going();
+		const { calls, writing, thinking } = going();
 		const now = Date.now();
 		const names: RowName[] = [];
 		let day = clockOf(now).day;
 		const rows = content.querySelectorAll<HTMLElement>(":scope > [data-row-key]");
-		content.toggleAttribute("data-pasky-turn", turn);
 		for (const [index, row] of rows.entries()) {
 			const name = { key: row.dataset.rowKey ?? "", anchor: row.dataset.scrollAnchor ?? "" };
 			names.push(name);
 			const times = book.of(name);
+			const line = name.key.startsWith("act:") ? row.querySelector<HTMLElement>("[data-transcript-activity]") : null;
+			const block = line === null ? undefined : book.blockOf(name);
 			// The line of a run with nothing committed yet: what is being written.
-			const at = times?.at ?? (name.anchor.startsWith("act:") ? writing : undefined);
+			const at = block?.at ?? times?.at ?? (name.anchor.startsWith("act:") ? writing : undefined);
 			if (at === undefined) {
 				delete row.dataset.paskyAt;
 				delete row.dataset.paskyAtShort;
@@ -100,14 +129,30 @@ export function annotate(
 				put(row, "paskyAt", date + clock.long);
 				put(row, "paskyAtShort", date + clock.short);
 			}
-			// The styles show it on the working line only.
-			const working = turn && index >= rows.length - LAST_ROWS && name.key.startsWith("act:");
 			const call = callOf(name);
-			// A notice below a run's line makes Pi Roam take the run for over ("0s") while its last call still runs.
-			const still = name.key.startsWith("act:") && call !== undefined && calls.has(call);
-			row.toggleAttribute("data-pasky-still", still);
-			const step = working || (still && turn) ? book.stepStart(call, calls, writing) : undefined;
-			setText(row, STEP, step === undefined ? undefined : elapsedText(now - step));
+			if (line !== null) {
+				const shown = line.dataset.value ?? "";
+				let text: string | undefined;
+				let parts: string | undefined;
+				if (shown !== "done") text = stepText(shown, now);
+				// A notice ended the line while its call still runs.
+				else if (call !== undefined && calls.has(call)) text = stepText(call, now);
+				else if (thinking && writing !== undefined && rows[index + 1]?.dataset.rowKey === `a:${writing}`)
+					// Its last thought belongs to the message still being written.
+					text = `${words().total} ${elapsedText(now - (block?.at ?? writing))}`;
+				else if (block?.total !== undefined) {
+					const { total, model, tools, other } = words();
+					const { ms } = block.total;
+					text = `${total} ${tookText(ms)}`;
+					const texts = partTexts(ms, [block.total.model, block.total.tools, block.total.other]);
+					parts = [model, tools, other]
+						.map((word, part) => `${word}  ${texts[part]}`)
+						.filter((_, part) => !/^0(?:ms|s)$/.test(texts[part]!))
+						.join("\\a ");
+				}
+				setText(row, LINE, text);
+				setText(row, PARTS, parts);
+			}
 			if (call === undefined || !/^[sc]:/.test(name.key)) continue;
 			const start = calls.has(call) ? book.startOf(call) : undefined;
 			const took =
@@ -118,7 +163,7 @@ export function annotate(
 						: elapsedText(now - start);
 			setText(row, TOOK, took);
 		}
-		if (calls.size > 0 || turn) timer ??= setInterval(refresh, 1000);
+		if (calls.size > 0 || writing !== undefined) timer ??= setInterval(refresh, 1000);
 		else {
 			clearInterval(timer);
 			timer = undefined;
@@ -146,13 +191,12 @@ export function annotate(
 			rooms.disconnect();
 			if (content === null) return;
 			delete content.dataset.paskyTimes;
-			delete content.dataset.paskyTurn;
 			for (const row of content.querySelectorAll<HTMLElement>(":scope > [data-row-key]")) {
 				delete row.dataset.paskyAt;
 				delete row.dataset.paskyAtShort;
 				setText(row, TOOK, undefined);
-				setText(row, STEP, undefined);
-				delete row.dataset.paskyStill;
+				setText(row, LINE, undefined);
+				setText(row, PARTS, undefined);
 			}
 		},
 	};

@@ -21,36 +21,50 @@
 	order: 1;
 }
 
-/*
- * The working line's time, from the start of the step it shows. Pi Roam's own counts from the start of the run: hidden,
- * with ours in its place. Also on a run's line that a notice cut off while its call still runs (`data-pasky-still`).
- */
+/* A run's line: Pi Roam's own count starts elsewhere and leaves out how long messages took. Hidden, ours in its place. */
 :root[data-pasky-call-durations="on"]
-	[data-pasky-turn]
-	:is([data-transcript-activity]:has(> [data-transcript-working]), [data-pasky-still] [data-transcript-activity])
+	[data-pasky-times]
+	[data-transcript-activity]
 	> [aria-hidden]:last-child
 	> span:first-child {
 	display: none;
 }
 
-:root[data-pasky-call-durations="on"]
-	[data-pasky-turn]
-	:is([data-transcript-activity]:has(> [data-transcript-working]), [data-pasky-still] [data-transcript-activity])
-	> [aria-hidden]:last-child::before {
-	content: var(--pasky-step, "");
+:root[data-pasky-call-durations="on"] [data-pasky-times] [data-transcript-activity] > [aria-hidden]:last-child::before {
+	content: var(--pasky-line, "");
 	font-variant-numeric: tabular-nums;
 }
 
-/*
- * A run's line that is over: Pi Roam's total of the whole run would take the place of the last step's time, as if that
- * had jumped. Shown only while the line is pointed at or focused; its room stays, so the words don't move.
- */
+/* What a finished line's total was spent on. */
+:root[data-pasky-call-durations="on"] [data-pasky-times] > [data-row-key][style*="--pasky-parts"] {
+	position: relative;
+}
+
+/* Above the rows after it. */
 :root[data-pasky-call-durations="on"]
 	[data-pasky-times]
-	[data-transcript-activity]:not(:has(> [data-transcript-working]), :hover, :focus-visible)
-	> [aria-hidden]:last-child
-	> span:first-child {
-	opacity: 0;
+	> [data-row-key][style*="--pasky-parts"]:has([data-transcript-activity]:is(:hover, :focus-visible)) {
+	z-index: 2;
+}
+
+:root[data-pasky-call-durations="on"]
+	[data-pasky-times]
+	> [data-row-key][style*="--pasky-parts"]:has([data-transcript-activity]:is(:hover, :focus-visible))::after {
+	content: var(--pasky-parts);
+	position: absolute;
+	z-index: 1;
+	inset-block-start: 100%;
+	inset-inline-end: var(--transcript-column-padding, 0px);
+	padding: 6px 10px;
+	border: 1px solid var(--semantic-color-border-primary);
+	border-radius: 6px;
+	background: var(--semantic-color-background-surface);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+	font-variant-numeric: tabular-nums;
+	text-align: end;
+	white-space: pre;
+	pointer-events: none;
 }
 
 :root[data-pasky-margin-timestamps="on"] [data-pasky-times] > [data-pasky-at] {
