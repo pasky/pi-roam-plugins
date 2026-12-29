@@ -32,6 +32,8 @@ export type Words = {
 export type Going = {
 	/** The calls running now, by id. */
 	readonly calls: ReadonlySet<string>;
+	/** The calls of this round, whether they run, wait or are over. */
+	readonly round: ReadonlySet<string>;
 	/** When the message being written began. */
 	readonly writing: number | undefined;
 	/** Whether that message has thinking, which the line above its text shows. */
@@ -61,7 +63,17 @@ export function annotate(
 		const room = outside + (Number.parseFloat(getComputedStyle(content).paddingInlineStart) || 0);
 		content.dataset.paskyTimes = FORMS.find((each) => room >= each.room)?.form ?? "none";
 	});
-	const rowsChange = new MutationObserver(() => {
+	const rowsChange = new MutationObserver((changes) => {
+		// Not the text of an answer being written, nor a count's.
+		const lines = changes.some(
+			({ type, target, addedNodes }) =>
+				type === "attributes" ||
+				target === content ||
+				[...addedNodes].some(
+					(node) => node instanceof Element && node.querySelector("[data-transcript-activity]") !== null,
+				),
+		);
+		if (!lines) return;
 		// At once: a new working line is not to show Pi Roam's own count for a frame.
 		if (frame !== undefined) cancelAnimationFrame(frame);
 		write();
@@ -106,7 +118,7 @@ export function annotate(
 		frame = undefined;
 		find();
 		if (content === null) return;
-		const { calls, writing, thinking } = going();
+		const { calls, round, writing, thinking } = going();
 		const now = Date.now();
 		const names: RowName[] = [];
 		let day = clockOf(now).day;
@@ -134,12 +146,14 @@ export function annotate(
 				const shown = line.dataset.value ?? "";
 				let text: string | undefined;
 				let parts: string | undefined;
-				if (shown !== "done") text = stepText(shown, now);
-				// A notice ended the line while its call still runs.
-				else if (call !== undefined && calls.has(call)) text = stepText(call, now);
+				const open = block?.open.filter((id) => round.has(id)) ?? [];
+				// A line that is over keeps its total, whichever step a person turned it to.
+				if (line.querySelector(":scope > [data-transcript-working]") !== null) text = stepText(shown, now);
+				// A notice or a result shown in between ended the line while a call of it still runs or waits.
+				else if (open.length > 0) text = stepText(open.find((id) => calls.has(id)) ?? "", now);
 				else if (thinking && writing !== undefined && rows[index + 1]?.dataset.rowKey === `a:${writing}`)
-					// Its last thought belongs to the message still being written.
-					text = `${words().total} ${elapsedText(now - (block?.at ?? writing))}`;
+					// Its last thought's message is still being written: no total yet.
+					text = stepText(`t:${writing}`, now);
 				else if (block?.total !== undefined) {
 					const { total, model, tools, other } = words();
 					const { ms } = block.total;

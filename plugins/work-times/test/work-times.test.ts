@@ -75,6 +75,7 @@ test("a line's total covers all its steps, and its parts add up to it", () => {
 	]);
 	assert.deepEqual(book.blockOf(row("act:e:1", "run:commit")), {
 		cut: false,
+		open: [],
 		at: 0,
 		total: { ms: 106_000, tools: 72_000, model: 34_000, other: 0 },
 	});
@@ -97,6 +98,7 @@ test("overlapping calls count once; a message's time counts on one line only; a 
 	assert.equal(book.blockOf(row("act:e:1", "run:t:0"))?.total?.ms, 5000);
 	assert.deepEqual(book.blockOf(row("act:a:0", "run:never")), {
 		cut: false,
+		open: [],
 		at: 5000,
 		total: { ms: 70_000, tools: 70_000, model: 0, other: 0 },
 	});
@@ -110,6 +112,19 @@ test("a line whose first steps aren't loaded has no total, and asks for them", (
 	assert.deepEqual(book.missing([line], new Set()), { maxEntry: 7, order: "descending" });
 });
 
+test("a line ends at a failed message and at a gap, and knows its calls still going", () => {
+	const book = new TimeBook();
+	book.add([
+		entry(1, { role: "user", timestamp: 0 }),
+		entry(2, answer(0, 1000, think)),
+		entry(3, answer(50_000, 2000, think, call("slow"), call("fast"))),
+		result(4, "fast", 53_000, 1000),
+	]);
+	const { total, open } = book.blockOf(row("act:fail:2", "run:fast"))!;
+	assert.deepEqual([total?.ms, open], [3000, ["slow"]]);
+	assert.equal(book.blockOf(row("act:gap:2", "run:fast"))?.total, undefined);
+});
+
 test("a running call not seen to start has no time if it may have waited for another", () => {
 	const book = new TimeBook();
 	book.add([entry(1, answer(0, 1000, call("a"), call("b")))]);
@@ -119,6 +134,6 @@ test("a running call not seen to start has no time if it may have waited for ano
 });
 
 test("durations read short", () => {
-	assert.deepEqual([85, 3290, 42_900, 185_000, 3_720_000].map(tookText), ["85ms", "3.2s", "42s", "3m 05s", "1h 02m"]);
+	assert.deepEqual([85, 3290, 42_900, 185_000, 3_720_000].map(tookText), ["85ms", "3.2s", "42s", "3m 05s", "62m 00s"]);
 	assert.equal(elapsedText(-20), "0s");
 });

@@ -52,7 +52,7 @@ function ConversationTimes({ session, conversation }: Where) {
 
 	const anchor = useRef<HTMLSpanElement>(null);
 	const annotator = useRef<Annotator>(undefined);
-	const going = useRef<Going>({ calls: new Set(), writing: undefined, thinking: false });
+	const going = useRef<Going>({ calls: new Set(), round: new Set(), writing: undefined, thinking: false });
 	const [book] = useState(() => new TimeBook(STARTED));
 	const [asked] = useState(() => new Set<string>());
 	const loading = useRef(false);
@@ -106,7 +106,8 @@ function ConversationTimes({ session, conversation }: Where) {
 			if (ran.current !== undefined && !ran.current.has(tool.callId)) book.started(tool.callId, Date.now());
 		}
 		if (entries !== undefined) ran.current = calls;
-		going.current = { calls, writing, thinking };
+		const round = new Set((tools ?? []).map((tool) => tool.callId));
+		going.current = { calls, round, writing, thinking };
 		annotator.current?.refresh();
 	}, [book, entries, tools, writing, thinking]);
 

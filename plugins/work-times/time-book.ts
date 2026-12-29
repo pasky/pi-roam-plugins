@@ -36,6 +36,8 @@ type Span = readonly [start: number, end: number];
 export type Block = {
 	readonly at?: number;
 	readonly total?: { readonly ms: number; readonly model: number; readonly tools: number; readonly other: number };
+	/** Its calls without a result. */
+	readonly open: readonly string[];
 	/** The loaded entries begin within it. */
 	readonly cut: boolean;
 };
@@ -60,6 +62,11 @@ export class TimeBook {
 	/** The entries' ids, the newest first. */
 	#newest: readonly number[] = [];
 	readonly #messages = new Map<number, Message>();
+	/** The message each step came in, and where each entry stands in `#newest`. */
+	readonly #steps = new Map<string, number>();
+	#places = new Map<number, number>();
+	/** The lines worked out since entries last came. */
+	readonly #blocks = new Map<string, Block | undefined>();
 	/** Entries that end a line: neither a model message, a tool result nor a system prompt. */
 	readonly #bounds = new Set<number>();
 	/** When calls were seen to start, by id. */
@@ -87,7 +94,10 @@ export class TimeBook {
 				});
 			}
 		}
-		if (this.#newest.length !== this.#entries.size) this.#newest = [...this.#entries.keys()].sort((a, b) => b - a);
+		if (this.#newest.length === this.#entries.size) return;
+		this.#newest = [...this.#entries.keys()].sort((a, b) => b - a);
+		this.#places = new Map(this.#newest.map((id, place) => [id, place]));
+		this.#blocks.clear();
 	}
 
 	#assistant(entry: number, start: number, message: StoredMessage): void {
@@ -102,15 +112,15 @@ export class TimeBook {
 			this.#calls.set(part.id, { entry, ...this.#calls.get(part.id), by: entry, made: end });
 		}
 		this.#messages.set(entry, { start, end, steps });
+		for (const step of steps) this.#steps.set(step, entry);
 	}
 
 	/** How long step `id` took: a call as measured, a thought or text its whole message (its parts have no times). */
 	tookOf(id: string): number | undefined {
 		const at = /^[tw]:(\d+)$/.exec(id)?.[1];
 		if (at === undefined) return this.#calls.get(id)?.tookMs;
-		for (const message of this.#messages.values())
-			if (message.start === Number(at)) return message.end - message.start;
-		return undefined;
+		const message = this.#messages.get(this.#steps.get(id) ?? -1);
+		return message === undefined ? undefined : message.end - message.start;
 	}
 
 	/**
@@ -118,19 +128,30 @@ export class TimeBook {
 	 * They reach back to the row before or an entry that ends a line. A message's time counts where its first step is.
 	 */
 	blockOf(row: RowName): Block | undefined {
+		const name = `${row.key}\n${row.anchor}`;
+		if (!this.#blocks.has(name)) this.#blocks.set(name, this.#block(row));
+		return this.#blocks.get(name);
+	}
+
+	#block(row: RowName): Block | undefined {
 		const last = /^run:(.+)$/s.exec(row.anchor)?.[1];
-		if (last === undefined) return undefined;
+		const place = this.#places.get(this.#steps.get(last ?? "") ?? -1);
+		if (last === undefined || place === undefined) return undefined;
 		const key = row.key.slice("act:".length);
 		const thought = this.#entries.get(Number(/^th:(\d+)$/.exec(key)?.[1]));
 		const before = thought === undefined ? stepBefore(key) : `t:${thought}`;
+		// A failed or stopped message's row follows its steps; what a gap hides isn't known.
+		const ended = Number(/^(?:fail|stop):(\d+)$/.exec(key)?.[1]);
+		const gap = Number(/^gap:(\d+)$/.exec(key)?.[1]);
+		const open: string[] = [];
 		const model: Span[] = [];
 		const tools: Span[] = [];
 		let found = false;
 		let cut = true;
 		let first: string | undefined;
-		walk: for (const entry of this.#newest) {
-			if (this.#bounds.has(entry)) {
-				if (!found) continue;
+		walk: for (const entry of this.#newest.slice(place)) {
+			if (entry <= gap) break;
+			if (this.#bounds.has(entry) || entry === ended) {
 				cut = false;
 				break;
 			}
@@ -147,6 +168,7 @@ export class TimeBook {
 				const call = this.#calls.get(step);
 				if (call?.ended !== undefined && call.tookMs !== undefined)
 					tools.push([call.ended - call.tookMs, call.ended]);
+				if (call !== undefined && call.ended === undefined) open.push(step);
 				if (index === 0) model.push([message.start, message.end]);
 			}
 		}
@@ -154,14 +176,14 @@ export class TimeBook {
 		const spans = [...model, ...tools];
 		if (spans.length === 0) {
 			const at = this.startOf(first);
-			return { cut, ...(at === undefined ? {} : { at }) };
+			return { cut, open, ...(at === undefined ? {} : { at }) };
 		}
 		const at = Math.min(...spans.map(([start]) => start));
-		if (cut) return { cut, at };
+		if (cut) return { cut, open, at };
 		const ms = Math.max(...spans.map(([, end]) => end)) - at;
 		const busy = lengthOf(spans);
 		const inTools = lengthOf(tools);
-		return { cut, at, total: { ms, tools: inTools, model: busy - inTools, other: ms - busy } };
+		return { cut, open, at, total: { ms, tools: inTools, model: busy - inTools, other: ms - busy } };
 	}
 
 	/** Call `id` was seen to start at `at`; the first time counts. */
@@ -283,7 +305,7 @@ export function partTexts(total: number, parts: readonly number[]): readonly str
 
 const two = (value: number) => String(value).padStart(2, "0");
 
-/** How long a finished call took: `85ms`, `3.2s`, `42s`, `3m 05s`, `1h 02m`. */
+/** How long a finished call took: `85ms`, `3.2s`, `42s`, `3m 05s`, `62m 05s`, as the steps view writes it. */
 export function tookText(ms: number): string {
 	if (ms < 1000) return `${Math.max(0, Math.round(ms))}ms`;
 	if (ms < 10_000) return `${(Math.floor(ms / 100) / 10).toFixed(1)}s`;
@@ -294,8 +316,7 @@ export function tookText(ms: number): string {
 export function elapsedText(ms: number): string {
 	const seconds = Math.max(0, Math.floor(ms / 1000));
 	if (seconds < 60) return `${seconds}s`;
-	if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${two(seconds % 60)}s`;
-	return `${Math.floor(seconds / 3600)}h ${two(Math.floor(seconds / 60) % 60)}m`;
+	return `${Math.floor(seconds / 60)}m ${two(seconds % 60)}s`;
 }
 
 /** A moment in the reader's time zone: its day, and its time with and without seconds. */

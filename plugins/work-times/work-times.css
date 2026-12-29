@@ -45,6 +45,8 @@
 	[data-pasky-times]
 	> [data-row-key][style*="--pasky-parts"]:has([data-transcript-activity]:is(:hover, :focus-visible)) {
 	z-index: 2;
+	/* Pi Roam clips a row it may skip off screen shortly past its edge. */
+	overflow-clip-margin: 100vw;
 }
 
 :root[data-pasky-call-durations="on"]
