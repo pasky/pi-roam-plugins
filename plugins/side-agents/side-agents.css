@@ -129,7 +129,7 @@
 	flex: none;
 }
 
-/* The name gives way first, then the agent id; a rename's field takes the name's place. */
+/* The name gives way first, then the agent id (trimmed to 12ch as it is); a rename's field takes the name's place. */
 :is([data-coding-item] > *, [data-coding-pinned-item] > *):has(> [data-pasky-side-agent-host]) > [data-coding-row] {
 	flex: 0 1 auto;
 	min-inline-size: 0;
@@ -169,6 +169,7 @@
 
 .pasky-side-agent-id {
 	min-inline-size: 0;
+	max-inline-size: 12ch;
 	overflow: hidden;
 	color: var(--semantic-color-text-primary);
 	text-overflow: ellipsis;

@@ -37,6 +37,8 @@ it("badges side agents, folds a subtree by its number with the hidden state besi
 		const main = await make(SessionWorkspace.name, project, "Main work");
 		const child = await make(SessionWorkspace.name, project, "Parser rewritten, tests green");
 		const grandchild = await make(SessionWorkspace.name, project, "fix-lexer");
+		const long = await make(SessionWorkspace.name, project, "Benchmarks run");
+		const short = await make(SessionWorkspace.name, project, "Done");
 		const record = (session: WorkspaceId, agentId: string, parent: WorkspaceId, depth: number) =>
 			server.host.root(async (root) => {
 				const agents = await root.get(SideAgentStore, {});
@@ -64,6 +66,8 @@ it("badges side agents, folds a subtree by its number with the hidden state besi
 			}, context);
 		await record(child, "rewrite-parser", main, 1);
 		await record(grandchild, "fix-lexer", child, 2);
+		await record(long, "rewrite-the-tokenizer-and-parser", main, 1);
+		await record(short, "docs", main, 1);
 
 		const item = (id: WorkspaceId) => `document.querySelector('[data-coding-item="${id}"]')`;
 		const badge = (id: WorkspaceId) => `${item(id)}?.querySelector('[data-pasky-side-agent-host]')?.textContent`;
@@ -74,6 +78,21 @@ it("badges side agents, folds a subtree by its number with the hidden state besi
 		await browser.wait(`${badge(child)} === "⎇2rewrite-parser"`);
 		// Named by its id still: said once.
 		await browser.wait(`${badge(grandchild)} === "⎇3" && ${visible(grandchild)}`);
+
+		// A trimmed id is whole in the row's tooltip, with the summary; one that fits leaves the tooltip to the rail.
+		const hover = async (id: WorkspaceId) => {
+			const at = await browser.evaluate<{ x: number; y: number }>(`(() => {
+				const box = ${item(id)}.querySelector(".pasky-side-agent-id").getBoundingClientRect();
+				return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+			})()`);
+			await browser.call("Input.dispatchMouseEvent", { type: "mouseMoved", button: "none", ...at });
+		};
+		const title = (id: WorkspaceId) => `${item(id)}.querySelector("[data-coding-row]").title`;
+		await hover(long);
+		await browser.wait(`${title(long)} === "rewrite-the-tokenizer-and-parser\\nBenchmarks run"`);
+		await hover(short);
+		await browser.wait(`${item(short)}.querySelector("[data-coding-row]").matches(":hover")`);
+		assert.equal(await browser.evaluate(title(short)), "");
 
 		await browser.click(fold(child));
 		await browser.wait(`${visible(grandchild)} === false && ${visible(child)}`);

@@ -5,6 +5,7 @@
 
 import type { SelectionRow, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { KeyboardArrowDownIcon, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { useEffect, useRef } from "react";
 import { messages } from "./messages.ts";
 import { RollupAge, RollupMark, rollupOf } from "./session-rollup.tsx";
 
@@ -52,11 +53,33 @@ export function RailBadge({
 				</span>
 			)}
 			{/* A new side agent is named by its id until its first summary: said once. */}
-			{agentId === undefined || agentId === name ? null : (
-				<span className="pasky-side-agent-id" title={agentId}>
-					{agentId}
-				</span>
-			)}
+			{agentId === undefined || agentId === name ? null : <AgentId agentId={agentId} name={name} />}
 		</>
+	);
+}
+
+/**
+ * A side agent's id, trimmed to leave its summary room. While it is, the hovered row's tooltip is the whole id and
+ * `name`: on the row's link, as its click area covers the id. The rail sets that link's tooltip for a clipped name as the
+ * pointer enters, from React's `mouseover`; the native `mouseenter` comes after it.
+ */
+function AgentId({ agentId, name }: { readonly agentId: string; readonly name: string }) {
+	const ref = useRef<HTMLSpanElement>(null);
+	useEffect(() => {
+		const shown = ref.current;
+		const link = shown
+			?.closest("[data-pasky-side-agent-host]")
+			?.parentElement?.querySelector<HTMLElement>(":scope > [data-coding-row]");
+		if (!shown || !link) return;
+		const enter = () => {
+			if (shown.scrollWidth > shown.clientWidth) link.title = name === "" ? agentId : `${agentId}\n${name}`;
+		};
+		link.addEventListener("mouseenter", enter);
+		return () => link.removeEventListener("mouseenter", enter);
+	}, [agentId, name]);
+	return (
+		<span className="pasky-side-agent-id" ref={ref}>
+			{agentId}
+		</span>
 	);
 }
