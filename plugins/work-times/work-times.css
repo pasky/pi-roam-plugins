@@ -45,8 +45,6 @@
 	[data-pasky-times]
 	> [data-row-key][style*="--pasky-parts"]:has([data-transcript-activity]:is(:hover, :focus-visible)) {
 	z-index: 2;
-	/* Pi Roam clips a row it may skip off screen shortly past its edge. */
-	overflow-clip-margin: 100vw;
 }
 
 :root[data-pasky-call-durations="on"]
@@ -67,6 +65,11 @@
 	text-align: end;
 	white-space: pre;
 	pointer-events: none;
+}
+
+/* Pi Roam clips a row it may skip off screen shortly past its edge: the time and the breakdown stand further out. */
+:root:is([data-pasky-margin-timestamps="on"], [data-pasky-call-durations="on"]) [data-pasky-times] > [data-row-key] {
+	overflow-clip-margin: 100vw;
 }
 
 :root[data-pasky-margin-timestamps="on"] [data-pasky-times] > [data-pasky-at] {
