@@ -1,14 +1,15 @@
 # Search archived sessions
 
-**Search messages…** in Cmd+K looks in archived sessions too. Stock Pi Roam keeps their text in its index but silently
-drops their matches.
+Cmd+K, and the sidebar's search button that opens it, find archived sessions too. Stock Pi Roam finds only live ones.
 
-- Matches in live sessions come first, as before. Archived ones follow, marked **Archived**, up to 36 of each.
-- Picking an archived match restores the session and opens it at that message. Pi Roam can't show an archived session,
-  so there is no way to only peek.
+- **By name:** as you type, archived sessions show among the results, marked **Archived**, just below live ones that
+  match as well.
+- **By message:** **Search messages for “…”** looks in archived sessions too. Each session's best match comes before any
+  session's second, live and archived taking turns, so one chat full of the word doesn't hide the rest.
+- Picking an archived session restores and opens it, at the message if you picked one. Pi Roam can't show an archived
+  session, so there is no way to only peek.
 - You find only sessions your own Archive list would show. A session inside an archived project isn't found: restore
   the project first.
-- Cmd+K's title matches are still for live sessions only: pick **Search messages for “…”**.
 
-It asks `pi.search`'s server-local index, which isn't a public contract. If a Pi Roam update changes it, the stock
-search page answers the command again until `search-index.server.ts` is updated.
+The message search asks `pi.search`'s server-local index, which isn't a public contract. If a Pi Roam update changes it,
+the stock search page answers the command again until `search-index.server.ts` is updated; names keep working.

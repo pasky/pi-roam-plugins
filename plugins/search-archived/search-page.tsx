@@ -1,4 +1,5 @@
-// The Search messages page: Pi Roam's own matches in live sessions, then those in archived ones. An archived session
+// The Search messages page: Pi Roam's own matches in live sessions and ours in archived ones, each session's best first,
+// so one chat full of the word doesn't push the others out of sight. An archived session
 // can't be read, so picking its message restores the session first, as the sidebar's Archive does.
 
 import { Button, Marker, SearchDialog, Stack, Strong, Text } from "@earendil-works/elanor-react";
@@ -20,13 +21,19 @@ import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import { type ArchivedHit, ArchivedSearch } from "./contract.ts";
 import { excerpt } from "./excerpt.ts";
 import { messages } from "./messages.ts";
+import { interleaved } from "./order.ts";
 
-const LIMIT = 36;
+/** The most the index ranks at once. */
+const LIMIT = 100;
+/** The most results drawn. */
+const SHOWN = 72;
 const DEBOUNCE_MS = 200;
 const PARENT_READ = ["info"] as const;
 
-type Found = { readonly live: readonly SearchHit[]; readonly archived: readonly ArchivedHit[] };
-type Answer = { readonly query: string; readonly attempt: number; readonly found: Found | undefined };
+type Result =
+	| { readonly kind: "live"; readonly session: string; readonly hit: SearchHit }
+	| { readonly kind: "archived"; readonly session: string; readonly hit: ArchivedHit };
+type Answer = { readonly query: string; readonly attempt: number; readonly found: readonly Result[] | undefined };
 
 export function SearchPage() {
 	const { t } = useMessages(messages);
@@ -47,17 +54,17 @@ export function SearchPage() {
 				</Button>
 			</SearchDialog.Message>
 		);
-	const { live, archived } = answer.found;
-	if (live.length + archived.length === 0) return <Note text={t("empty")} />;
+	if (answer.found.length === 0) return <Note text={t("empty")} />;
 	return (
 		<>
-			<SearchDialog.Status>{t("results", live.length + archived.length)}</SearchDialog.Status>
-			{live.map((hit) => (
-				<LiveResult hit={hit} key={keyOf(hit)} query={query} />
-			))}
-			{archived.map((hit) => (
-				<ArchivedResult hit={hit} key={keyOf(hit)} query={query} />
-			))}
+			<SearchDialog.Status>{t("results", answer.found.length)}</SearchDialog.Status>
+			{answer.found.map((result) =>
+				result.kind === "live" ? (
+					<LiveResult hit={result.hit} key={keyOf(result.hit)} query={query} />
+				) : (
+					<ArchivedResult hit={result.hit} key={keyOf(result.hit)} query={query} />
+				),
+			)}
 		</>
 	);
 }
@@ -82,7 +89,10 @@ function useSearch(query: string, attempt: number): Answer | undefined {
 					searchLive({ query, limit: LIMIT }, asked),
 					searchArchived({ query, limit: LIMIT }, asked),
 				]);
-				return { live, archived };
+				return interleaved(
+					live.map((hit): Result => ({ kind: "live", session: hit.session, hit })),
+					archived.map((hit): Result => ({ kind: "archived", session: hit.session, hit })),
+				).slice(0, SHOWN);
 			}).then((result) => {
 				if (abort.signal.aborted) return;
 				setAnswer({ query, attempt, found: result.kind === "done" ? result.value : undefined });

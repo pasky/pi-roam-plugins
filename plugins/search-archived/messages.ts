@@ -14,6 +14,8 @@ export const messages = searchArchivedPlugin.messages({
 		retry: "Retry",
 		session: "Session",
 		archived: "Archived",
+		archivedSessions: "Archived sessions",
+		archivedIn: (place: string) => (place === "" ? "Archived" : `Archived · ${place}`),
 		restores: "Restores the session and opens it at this message",
 	},
 });

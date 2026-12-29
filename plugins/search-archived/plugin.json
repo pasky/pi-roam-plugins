@@ -3,6 +3,6 @@
 	"name": "pasky.search-archived",
 	"version": "0.1.0",
 	"title": "Search archived sessions",
-	"description": "Search messages… in Cmd+K finds messages in archived sessions too; picking one restores the session and opens it at the message.",
-	"requires": ["pi.commands", "pi.search", "pi.sessions", "pi.transcript"]
+	"description": "Cmd+K and the sidebar search find archived sessions too, by name and by message; picking one restores and opens it.",
+	"requires": ["pi.commands", "pi.mentions", "pi.search", "pi.sessions", "pi.transcript"]
 }
