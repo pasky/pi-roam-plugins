@@ -172,6 +172,7 @@ A stray file chip shouldn't ruin copy-pasting.<br><br>
 
 No picture, but you notice when they are gone:
 
+- [**search-archived**](plugins/search-archived/README.md): message search finds archived sessions too, and picking a match restores the session.
 - [**keyboard-flow**](plugins/keyboard-flow/README.md): so that my hands stay on the keyboard more - the prompt keeps focus, `PageUp` still scrolls the chat, and one shortcut toggles the terminal.
 - [**keep-warm**](plugins/keep-warm/README.md): session switching can be a bit laggy, this keeps more of your recent sessions connected so that it's instant.
 

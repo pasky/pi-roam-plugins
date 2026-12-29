@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "pasky.search-archived",
+	"version": "0.1.0",
+	"title": "Search archived sessions",
+	"description": "Search messages… in Cmd+K finds messages in archived sessions too; picking one restores the session and opens it at the message.",
+	"requires": ["pi.commands", "pi.search", "pi.sessions", "pi.transcript"]
+}

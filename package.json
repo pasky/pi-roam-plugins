@@ -11,6 +11,7 @@
 		"./mood/contract": "./plugins/mood/contract.ts",
 		"./quiet-work/contract": "./plugins/quiet-work/contract.ts",
 		"./rail/contract": "./plugins/rail/contract.ts",
+		"./search-archived/contract": "./plugins/search-archived/contract.ts",
 		"./session-summary/contract": "./plugins/session-summary/contract.ts",
 		"./side-agents/contract": "./plugins/side-agents/contract.ts",
 		"./sticky-defaults/contract": "./plugins/sticky-defaults/contract.ts",
