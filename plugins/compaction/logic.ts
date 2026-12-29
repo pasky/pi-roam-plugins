@@ -135,7 +135,7 @@ export function sanitizeConfig(config: CompactionConfig): CompactionConfig {
 /**
  * Resolve `config` into Durable's `CompactionSettings` for the session's `providers`.
  * Later matching rules override earlier ones field-by-field. Any `reserveTokens` that would
- * leave less than `MIN_ACTIVE_WINDOW` (64k) or `<= keepRecentTokens` is dropped for that model.
+ * leave less than `MIN_ACTIVE_WINDOW` (64k) or `<= keepRecentTokens` is dropped for that model, a rule's or the policy's.
  */
 export function resolveCompactionSettings(
 	config: CompactionConfig,
@@ -156,22 +156,22 @@ export function resolveCompactionSettings(
 				merged = { ...merged, ...fields };
 				matchedRule = match;
 			}
-			if (matchedRule === "") continue;
+			const applied: Partial<CompactionPolicy> = { ...merged };
+			const keepRecent = applied.keepRecentTokens ?? base.keepRecentTokens ?? DURABLE_DEFAULTS.keepRecentTokens;
+			const leaves = (reserve: number) => item.contextWindow - reserve;
+			const fits = (reserve: number) => leaves(reserve) >= MIN_ACTIVE_WINDOW && leaves(reserve) > keepRecent;
+			const reserve = applied.reserveTokens ?? base.reserveTokens;
+			let skippedReserveReason: string | undefined;
+			if (reserve !== undefined && !fits(reserve)) {
+				skippedReserveReason = `Skipped reserveTokens=${reserve} for ${item.contextWindow}-token window (would leave ${leaves(reserve)} tokens)`;
+				// Without one of its own the model gets the policy's: Durable's default stands in when that doesn't fit either.
+				if (base.reserveTokens !== undefined && !fits(base.reserveTokens))
+					applied.reserveTokens = DURABLE_DEFAULTS.reserveTokens;
+				else delete applied.reserveTokens;
+			}
+			if (matchedRule === "" && skippedReserveReason === undefined) continue;
 
 			const key = `${row.provider}/${item.model}`;
-			let skippedReserveReason: string | undefined;
-			const applied: Partial<CompactionPolicy> = { ...merged };
-
-			if (applied.reserveTokens !== undefined) {
-				const effectiveKeepRecent =
-					applied.keepRecentTokens ?? base.keepRecentTokens ?? DURABLE_DEFAULTS.keepRecentTokens;
-				const activeWindow = item.contextWindow - applied.reserveTokens;
-				if (activeWindow < MIN_ACTIVE_WINDOW || activeWindow <= effectiveKeepRecent) {
-					skippedReserveReason = `Skipped reserveTokens=${applied.reserveTokens} for ${item.contextWindow}-token window (would leave ${activeWindow} tokens)`;
-					delete applied.reserveTokens;
-				}
-			}
-
 			if (Object.keys(applied).length > 0) {
 				modelOverrides[key] = applied;
 			}

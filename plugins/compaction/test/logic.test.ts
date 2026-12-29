@@ -82,3 +82,9 @@ it("drops a model override entirely if only reserveTokens was set and window is 
 	assert.equal(resolved.notes.length, 1);
 	assert.ok(resolved.notes[0]?.skippedReserveReason !== undefined);
 });
+
+it("never gives a model the policy's reserve when its window cannot hold it", () => {
+	const { settings } = resolveCompactionSettings({ reserveTokens: 550_000, rules: [] }, PROVIDERS);
+	assert.equal(settings?.modelOverrides?.[`${CODEX_ID}/gpt-6-luna`]?.reserveTokens, 16_384);
+	assert.equal(settings?.modelOverrides?.[`${CODEX_ID}/gpt-6.3-astra`], undefined);
+});

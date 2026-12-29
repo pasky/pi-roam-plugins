@@ -29,17 +29,21 @@ type EditableRule = {
 	readonly reserveTokens: string;
 	readonly keepRecentTokens: string;
 	readonly backgroundTokens: string;
+	/** Not shown in the form, kept as it is. */
+	readonly enabled?: boolean | undefined;
 };
 
 let nextRuleId = 1;
 
-function toEditable(rules: readonly CompactionRule[]): EditableRule[] {
+/** Exported for tests. */
+export function toEditable(rules: readonly CompactionRule[]): EditableRule[] {
 	return rules.map((rule) => ({
 		id: nextRuleId++,
 		match: rule.match,
 		reserveTokens: rule.reserveTokens === undefined ? "" : String(rule.reserveTokens),
 		keepRecentTokens: rule.keepRecentTokens === undefined ? "" : String(rule.keepRecentTokens),
 		backgroundTokens: rule.backgroundTokens === undefined ? "" : String(rule.backgroundTokens),
+		enabled: rule.enabled,
 	}));
 }
 
@@ -52,11 +56,13 @@ function parseOptionalInt(raw: string): { ok: true; value?: number } | { ok: fal
 	return { ok: true, value: parsed };
 }
 
-function parseConfig(
+/** Exported for tests. */
+export function parseConfig(
 	rows: readonly EditableRule[],
 	defaultReserve: string,
 	defaultKeepRecent: string,
 	defaultBackground: string,
+	enabled: boolean | undefined,
 ): { ok: true; config: CompactionConfig } | { ok: false; error: "emptyMatch" | "invalidNumber" } {
 	const dRes = parseOptionalInt(defaultReserve);
 	const dKeep = parseOptionalInt(defaultKeepRecent);
@@ -73,6 +79,7 @@ function parseConfig(
 		if (!r.ok || !k.ok || !b.ok) return { ok: false, error: "invalidNumber" };
 		rules.push({
 			match,
+			...(row.enabled === undefined ? {} : { enabled: row.enabled }),
 			...(r.value === undefined ? {} : { reserveTokens: r.value }),
 			...(k.value === undefined ? {} : { keepRecentTokens: k.value }),
 			...(b.value === undefined ? {} : { backgroundTokens: b.value }),
@@ -82,6 +89,7 @@ function parseConfig(
 	return {
 		ok: true,
 		config: {
+			...(enabled === undefined ? {} : { enabled }),
 			...(dRes.value === undefined ? {} : { reserveTokens: dRes.value }),
 			...(dKeep.value === undefined ? {} : { keepRecentTokens: dKeep.value }),
 			...(dBg.value === undefined ? {} : { backgroundTokens: dBg.value }),
@@ -267,7 +275,7 @@ function EditableCompactionSettings({ edit, saved }: { readonly edit: EditCap; r
 		setDefaultBackground(saved.backgroundTokens === undefined ? "" : String(saved.backgroundTokens));
 	}, [saved, dirty]);
 
-	const parsed = parseConfig(rows, defaultReserve, defaultKeepRecent, defaultBackground);
+	const parsed = parseConfig(rows, defaultReserve, defaultKeepRecent, defaultBackground, saved.enabled);
 	const validationError = parsed.ok ? undefined : t(parsed.error);
 
 	const commit = async () => {
@@ -373,13 +381,13 @@ function MakeForm({
 		initial.backgroundTokens === undefined ? "" : String(initial.backgroundTokens),
 	);
 
-	const parsed = parseConfig(rows, defaultReserve, defaultKeepRecent, defaultBackground);
+	const parsed = parseConfig(rows, defaultReserve, defaultKeepRecent, defaultBackground, initial.enabled);
 	const error = parsed.ok ? undefined : t(parsed.error);
 
 	useMakeState(onState, () => {
-		const next = parseConfig(rows, defaultReserve, defaultKeepRecent, defaultBackground);
+		const next = parseConfig(rows, defaultReserve, defaultKeepRecent, defaultBackground, initial.enabled);
 		return next.ok ? { kind: "ready", input: { config: next.config } } : { kind: "missing", line: t(next.error) };
-	}, [rows, defaultReserve, defaultKeepRecent, defaultBackground, t]);
+	}, [rows, defaultReserve, defaultKeepRecent, defaultBackground, initial.enabled, t]);
 
 	return (
 		<div inert={blocked}>
