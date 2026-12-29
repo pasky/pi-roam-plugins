@@ -24,7 +24,7 @@ I do come from the terminal (pi in a big tmux on a Linux server, one window per 
 But agents go so much beyond just coding now that the end of 2026 was the
 moment when _even I_ jumped ship from tmux + CLI to a GUI.
 
-**Every idea or task gets its own agent session:**
+**Individual agents:** every idea or task gets its own session
 
 - even in Dec 2026, context matters a lot and it's just cleaner to keep chats separate
 - sessions can inspect other sessions, and any bigger task just gets its own project
