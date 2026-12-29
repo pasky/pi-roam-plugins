@@ -41,6 +41,18 @@
 	font-variant-numeric: tabular-nums;
 }
 
+/*
+ * A run's line that is over: Pi Roam's total of the whole run would take the place of the last step's time, as if that
+ * had jumped. Shown only while the line is pointed at or focused; its room stays, so the words don't move.
+ */
+:root[data-pasky-call-durations="on"]
+	[data-pasky-times]
+	[data-transcript-activity]:not(:has(> [data-transcript-working]), :hover, :focus-visible)
+	> [aria-hidden]:last-child
+	> span:first-child {
+	opacity: 0;
+}
+
 :root[data-pasky-margin-timestamps="on"] [data-pasky-times] > [data-pasky-at] {
 	position: relative;
 }
