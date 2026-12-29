@@ -255,6 +255,22 @@ it("docks at the bottom of the sidebar, mounts a permanent rich-popover gauge be
 		);
 	});
 
+	// Folding the active account carries over to the next active one, and so does unfolding it.
+	const firstCard = () =>
+		document.querySelector<HTMLDetailsElement>("[data-subscriptions-rail] [data-subscription-account]")!;
+	const pickProvider = async (label: string, id: string) => {
+		fakeComposer.querySelector("[data-providers-name] + span")!.textContent = `(${label})`;
+		await waitFor(() => assert.equal(firstCard().dataset.subscriptionAccount, id));
+	};
+	await activePage.user.click(firstCard().querySelector("summary")!);
+	assert.equal(firstCard().open, false);
+	await pickProvider("Radius Credits", radiusId);
+	assert.equal(firstCard().open, false, "the next active account stays folded");
+	await activePage.user.click(firstCard().querySelector("summary")!);
+	assert.equal(firstCard().open, true);
+	await pickProvider("GitHub Copilot", copilotId);
+	assert.equal(firstCard().open, true, "the next active account unfolds again");
+
 	// Click the permanent footer gauge to open the rich Context/Cache-style Popover
 	const footGaugeBtn = foot.querySelector<HTMLButtonElement>("[data-subscriptions-foot-gauge]")!;
 	await activePage.user.click(footGaugeBtn);
@@ -421,6 +437,8 @@ for (const [width, viewport, scheme] of [
 			assert.ok(popup);
 			assert.equal(popup.querySelector("[data-subscriptions-headline]")?.textContent, "Limit reached");
 			assert.match(popup.textContent ?? "", /Stale · last checked/);
+			for (const ring of document.querySelectorAll("[data-subscriptions-rail] .pasky-subscription-ring"))
+				assert.match(ring.textContent ?? "", /^(59m|1h)$/, "a ring counts down to its reset");
 			const checked = document.querySelector<HTMLElement>("[data-subscriptions-rail] .pasky-subscription-checked");
 			assert.equal(
 				checked && getComputedStyle(checked).backgroundColor,

@@ -52,6 +52,7 @@ import {
 	type CSSProperties,
 	Fragment,
 	type ReactNode,
+	type RefObject,
 	useCallback,
 	useEffect,
 	useLayoutEffect,
@@ -161,6 +162,11 @@ function fmtDuration(seconds: number): string {
 	return `${minutes}m`;
 }
 
+/** The largest unit alone ("5d"), to fit inside a ring. */
+function fmtResetCountdown(ms: number): string {
+	return ms <= 0 ? "due" : (fmtDuration(ms / 1000).split(" ")[0] ?? "");
+}
+
 function windowLength(s: number | null): string {
 	return s === null ? "" : s % 86400 === 0 ? `${s / 86400}d` : s % 3600 === 0 ? `${s / 3600}h` : fmtDuration(s);
 }
@@ -197,7 +203,9 @@ function buildWindowView(w: UsageWindow, now: number) {
 			: Number.isFinite(estimate)
 				? `in ${fmtDuration(estimate)}`
 				: "Not before reset";
-	const { short, label } = windowLabels(w);
+	const labels = windowLabels(w);
+	const { label } = labels;
+	const short = reset === null ? labels.short : fmtResetCountdown(reset);
 	const used = clampPct(w.usedPercent);
 	const reference = clampPct(elapsed ?? used);
 	const style = {
@@ -710,6 +718,8 @@ function SubscriptionsBottomDockController({
 	);
 	const activeAccountId = featured?.providerId;
 	const prevActiveRef = useRef<ProviderId | undefined>(undefined);
+	// Held here, not in the panel, so it also outlives a collapsed sidebar.
+	const activeFolded = useRef(false);
 
 	useEffect(() => {
 		if (effectiveProviderId === undefined && !domChat.pickerProviderLabel) return;
@@ -766,6 +776,7 @@ function SubscriptionsBottomDockController({
 									<SubscriptionsPanelContent
 										activeAccountId={activeAccountId}
 										activeContextKey={activeKey}
+										activeFolded={activeFolded}
 										compactRail
 										onOpenPane={openPane}
 										state={state}
@@ -1107,6 +1118,7 @@ export function SubscriptionsSidePane({ session, conversation }: SidePartProps<u
 	const isOwner = me?.kind === "person" && me.owner;
 	const activeProviderId = useSessionConversationProvider(session, conversation);
 	const state = useSubscriptionsData(isOwner);
+	const activeFolded = useRef(false);
 
 	if (!isOwner) {
 		return (
@@ -1124,6 +1136,7 @@ export function SubscriptionsSidePane({ session, conversation }: SidePartProps<u
 				<SubscriptionsPanelContent
 					activeAccountId={activeAccount?.providerId}
 					activeContextKey={`${session}:${conversation}:${activeProviderId ?? ""}`}
+					activeFolded={activeFolded}
 					compactRail={false}
 					sendTarget={{ session, conversation }}
 					state={state}
@@ -1137,6 +1150,7 @@ function SubscriptionsPanelContent({
 	state,
 	activeAccountId,
 	activeContextKey,
+	activeFolded,
 	compactRail,
 	onOpenPane,
 	sendTarget,
@@ -1144,6 +1158,8 @@ function SubscriptionsPanelContent({
 	readonly state: SubscriptionPollState;
 	readonly activeAccountId: ProviderId | undefined;
 	readonly activeContextKey: string | null;
+	/** Whether the person folded the active account; the next active account then stays folded too. */
+	readonly activeFolded: RefObject<boolean>;
 	readonly compactRail: boolean;
 	readonly onOpenPane?: (() => void) | undefined;
 	readonly sendTarget?: SendTarget;
@@ -1244,6 +1260,7 @@ function SubscriptionsPanelContent({
 					<SubscriptionAccountCard
 						account={account}
 						activeContextKey={activeContextKey}
+						activeFolded={activeFolded}
 						compactRail={compactRail}
 						isActive={account.providerId === defaultOpenId}
 						key={account.providerId}
@@ -1380,12 +1397,15 @@ function SubscriptionAccountCard({
 	account,
 	isActive,
 	activeContextKey,
+	activeFolded,
 	compactRail,
 	now,
 }: {
 	readonly account: SubscriptionAccount;
 	readonly isActive: boolean;
 	readonly activeContextKey: string | null;
+	/** Whether the person folded the active account; the next active account then stays folded too. */
+	readonly activeFolded: RefObject<boolean>;
 	readonly compactRail: boolean;
 	readonly now: number;
 }) {
@@ -1398,12 +1418,12 @@ function SubscriptionAccountCard({
 		if (appliedKeyRef.current !== activeContextKey) {
 			appliedKeyRef.current = activeContextKey;
 		}
-		if (isActive) {
+		if (isActive && !activeFolded.current) {
 			disclosure.current.open = true;
 		} else if (compactRail) {
 			disclosure.current.open = false;
 		}
-	}, [isActive, activeContextKey, compactRail]);
+	}, [isActive, activeContextKey, activeFolded, compactRail]);
 
 	const [, subtitle, fallbackKind] = PROVIDER_META[account.provider];
 	const markKind = account.thingKind ?? fallbackKind;
@@ -1431,10 +1451,16 @@ function SubscriptionAccountCard({
 			data-subscription-account={account.providerId}
 			data-subscription-active={isActive ? "" : undefined}
 			data-subscription-provider={account.provider}
-			open={isActive || !compactRail}
+			open={!compactRail}
 			ref={disclosure}
 		>
-			<summary>
+			{/* biome-ignore lint/a11y/noStaticElementInteractions: a summary is natively interactive, keyboard included */}
+			<summary
+				onClick={() => {
+					// The click comes before the toggle: an open account is about to fold.
+					if (isActive && disclosure.current) activeFolded.current = disclosure.current.open;
+				}}
+			>
 				<DisclosureChevron />
 				<span className="pasky-subscription-provider-mark">
 					<ProviderMark kind={markKind} name={account.accountName} size="14px" />
