@@ -41,7 +41,7 @@ import { useSessionTabs } from "@earendil-works/pi-roam/v1/web/coding";
 import { openModalRoute } from "@earendil-works/pi-roam/v1/web/kit";
 import { preferenceSection, usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
 import { ProviderMark } from "@earendil-works/pi-roam/v1/web/providers";
-import { useMainConversation, usePaneConversations } from "@earendil-works/pi-roam/v1/web/sessions";
+import { useMainConversation } from "@earendil-works/pi-roam/v1/web/sessions";
 import {
 	SessionParts,
 	type SideCommandsProps,
@@ -520,16 +520,16 @@ function readActiveComposerProviderLabel(): string | undefined {
 	return match?.[1]?.trim() || undefined;
 }
 
-/** Reads the focused pane's title inside an active Coding session (so focused subagent tabs resolve their own model). */
-function readFocusedSessionPaneTitle(): string | undefined {
-	return document
-		.querySelector<HTMLElement>("[data-coding-session] [data-focused] [data-active] [data-pane-title]")
-		?.textContent?.trim();
+/** The subagent (its conversation) whose tab the active Coding session has focused; tabs out of sight are "kept". */
+function readFocusedSubagent(): ConversationKey | undefined {
+	const panes = document.querySelectorAll<HTMLElement>("[data-coding-session] [data-focused] [data-subagents-pane]");
+	const shown = [...panes].find((pane) => pane.closest("[data-pane-kept]") === null);
+	return shown?.dataset.subagentsPane as ConversationKey | undefined;
 }
 
 interface ActiveChatContext {
 	readonly session: SessionId | undefined;
-	readonly focusedPaneTitle: string | undefined;
+	readonly subagent: ConversationKey | undefined;
 	readonly pickerProviderLabel: string | undefined;
 }
 
@@ -537,7 +537,7 @@ function readDomChatContext(): ActiveChatContext {
 	const rawSession = document.querySelector<HTMLElement>("[data-coding-session]")?.dataset.codingSession?.trim();
 	return {
 		session: rawSession ? (rawSession as SessionId) : undefined,
-		focusedPaneTitle: readFocusedSessionPaneTitle(),
+		subagent: readFocusedSubagent(),
 		pickerProviderLabel: readActiveComposerProviderLabel(),
 	};
 }
@@ -552,22 +552,21 @@ function useDomChatContext(): ActiveChatContext {
 				const target = record.target instanceof Element ? record.target : record.target.parentElement;
 				if (!target) return false;
 				if (record.type === "attributes") {
-					if (record.attributeName === "data-active") return target.querySelector("[data-pane-title]") !== null;
-					if (record.attributeName === "data-focused")
-						return target.querySelector("[data-pane-title],[data-composer]") !== null;
+					if (record.attributeName === "data-pane-kept")
+						return target.querySelector("[data-subagents-pane]") !== null;
+					if (record.attributeName === "data-focused") return target.querySelector("[data-composer]") !== null;
 					return true;
 				}
-				if (target.closest("[data-pane-title]")) return true;
 				// The account label is a sibling of the model name. Ignore edits to the prompt itself.
 				if (target.closest("[data-composer]") && !target.closest("[data-message],[data-composer-field]"))
 					return true;
-				return changesSubtree(record, "[data-coding-session],[data-pane-title],[data-providers-name]");
+				return changesSubtree(record, "[data-coding-session],[data-subagents-pane],[data-providers-name]");
 			});
 			if (!relevant) return;
 			const next = readDomChatContext();
 			setCtx((prev) =>
 				prev.session === next.session &&
-				prev.focusedPaneTitle === next.focusedPaneTitle &&
+				prev.subagent === next.subagent &&
 				prev.pickerProviderLabel === next.pickerProviderLabel
 					? prev
 					: next,
@@ -581,8 +580,8 @@ function useDomChatContext(): ActiveChatContext {
 			attributeFilter: [
 				"data-coding-session",
 				"data-focused",
-				"data-active",
-				"data-pane-title",
+				"data-pane-kept",
+				"data-subagents-pane",
 				"data-composer",
 				"data-providers-name",
 			],
@@ -596,23 +595,15 @@ function useDomChatContext(): ActiveChatContext {
 /** Resolves the live `ProviderId` selected in an active Coding session (main chat or focused subagent chat). */
 function SessionActiveProviderProbe({
 	session,
-	focusedPaneTitle,
+	subagent,
 	onProvider,
 }: {
 	readonly session: SessionId;
-	readonly focusedPaneTitle: string | undefined;
+	readonly subagent: ConversationKey | undefined;
 	readonly onProvider: (providerId: ProviderId | undefined) => void;
 }) {
 	const mainHold = useMainConversation(session);
-	const panesHold = usePaneConversations(session);
-
-	const activeConversation = useMemo<ConversationKey | undefined>(() => {
-		if (panesHold.kind === "ready" && focusedPaneTitle) {
-			const sub = panesHold.conversations.find((c) => c.kind === "subagent" && c.name === focusedPaneTitle);
-			if (sub) return sub.conversation;
-		}
-		return mainHold.kind === "ready" ? mainHold.main : undefined;
-	}, [panesHold, focusedPaneTitle, mainHold]);
+	const activeConversation = subagent ?? (mainHold.kind === "ready" ? mainHold.main : undefined);
 
 	const choiceHold = useHeld(
 		ConversationChoice,
@@ -736,7 +727,7 @@ function SubscriptionsBottomDockController({
 		<>
 			{domChat.session !== undefined ? (
 				<SessionActiveProviderProbe
-					focusedPaneTitle={domChat.focusedPaneTitle}
+					subagent={domChat.subagent}
 					onProvider={setSessionProviderId}
 					session={domChat.session}
 				/>
