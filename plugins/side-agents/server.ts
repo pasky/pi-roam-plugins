@@ -1149,8 +1149,11 @@ export default defineFacet((host, self) => {
 				if (task === "") return "";
 				try {
 					return await withTimeout(runtime.value.host, root, NAME_TIMEOUT_MS, async (bounded) => {
-						const model = await bounded.get(SummaryModel, { session });
+						// Held, as `get` would wait for it: known within milliseconds when that plugin isn't there.
+						const model = runtime.value.host.hold(SummaryModel, { session }, bounded);
 						try {
+							const state = await until(model.state, ({ kind }) => kind !== "loading", bounded);
+							if (state.kind === "failed" && state.cause.kind === "waiting") return "";
 							const answer = await model.ask({ system: NAME_PROMPT, prompt: task }, bounded);
 							return (answer.toLowerCase().match(/[a-z0-9]+/g) ?? []).slice(0, 3).join("-");
 						} finally {

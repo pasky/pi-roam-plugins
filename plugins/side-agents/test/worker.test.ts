@@ -272,7 +272,7 @@ it("auto-reports child completion to parent, supports send/status/stop/archive w
 
 		const waitForParentEvent = async (predicate: (summary: string) => boolean, label: string) => {
 			let lastEvents: unknown = [];
-			for (let i = 0; i < 150; i++) {
+			for (let i = 0; i < 300; i++) {
 				const tail = await t.host.root(async (ctx) => {
 					const inspect = await ctx.get(SideAgentInspect, { session: parentSession });
 					try {
@@ -285,7 +285,7 @@ it("auto-reports child completion to parent, supports send/status/stop/archive w
 				if (tail.events.some((e) => predicate(e.summary))) {
 					return tail.events;
 				}
-				await new Promise((r) => setTimeout(r, 100));
+				await new Promise((r) => setTimeout(r, 50));
 			}
 			throw new Error(`Timed out waiting for ${label}: ${JSON.stringify(lastEvents, null, 2)}`);
 		};
