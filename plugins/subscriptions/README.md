@@ -22,7 +22,7 @@ Open the ring beside **Inbox** to see how much of the current allowance remains.
 
 [![Dark-mode sidebar with the footer gauge expanded beside Inbox. The popover shows 36% of Kiteforge AI’s current allowance left and $48.60 in Mint Lantern credit.](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/subscriptions-footer.png)](https://rcarmo.github.io/pi-roam-plugins/assets/screenshots/subscriptions-footer.png)
 
-The sidebar puts the active account first and expands its meter; fold it, and the next active account stays folded too. Each small ring shows the time until that allowance resets. It follows the selected model in the conversation, focused subagent tab or New Session composer. If the active provider has no meter, the ring shows no quota. Open it to see other accounts.
+The sidebar puts the active account first and expands its meter; fold it, and the next active account stays folded too, also after a reload. Each small ring shows the time until that allowance resets. It follows the selected model in the conversation, focused subagent tab or New Session composer. If the active provider has no meter, the ring shows no quota. Open it to see other accounts.
 
 Choose **Show in sidebar** or **Hide in sidebar** in the footer, or change **Show subscriptions in the sidebar** in **Your preferences → Subscriptions**. Both the list and the ring disappear when there are no supported accounts.
 

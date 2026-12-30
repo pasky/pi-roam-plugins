@@ -34,6 +34,7 @@ import {
 	useHeld,
 	useMe,
 	useMessages,
+	usePageSlot,
 	usePopup,
 } from "@earendil-works/pi-roam/v1/web";
 import { MeModalRoute } from "@earendil-works/pi-roam/v1/web/chrome";
@@ -52,7 +53,6 @@ import {
 	type CSSProperties,
 	Fragment,
 	type ReactNode,
-	type RefObject,
 	useCallback,
 	useEffect,
 	useLayoutEffect,
@@ -72,7 +72,7 @@ import {
 	type UsageWindow,
 	usageWindowTiming,
 } from "./contract.ts";
-import { SubscriptionsPane } from "./contract.web.ts";
+import { ActiveFolded, SubscriptionsPane } from "./contract.web.ts";
 import { SubscriptionsIcon } from "./icon.tsx";
 import { messages } from "./messages.ts";
 import { subscriptionsPlugin } from "./plugin.ts";
@@ -718,8 +718,6 @@ function SubscriptionsBottomDockController({
 	);
 	const activeAccountId = featured?.providerId;
 	const prevActiveRef = useRef<ProviderId | undefined>(undefined);
-	// Held here, not in the panel, so it also outlives a collapsed sidebar.
-	const activeFolded = useRef(false);
 
 	useEffect(() => {
 		if (effectiveProviderId === undefined && !domChat.pickerProviderLabel) return;
@@ -776,7 +774,6 @@ function SubscriptionsBottomDockController({
 									<SubscriptionsPanelContent
 										activeAccountId={activeAccountId}
 										activeContextKey={activeKey}
-										activeFolded={activeFolded}
 										compactRail
 										onOpenPane={openPane}
 										state={state}
@@ -1118,7 +1115,6 @@ export function SubscriptionsSidePane({ session, conversation }: SidePartProps<u
 	const isOwner = me?.kind === "person" && me.owner;
 	const activeProviderId = useSessionConversationProvider(session, conversation);
 	const state = useSubscriptionsData(isOwner);
-	const activeFolded = useRef(false);
 
 	if (!isOwner) {
 		return (
@@ -1136,7 +1132,6 @@ export function SubscriptionsSidePane({ session, conversation }: SidePartProps<u
 				<SubscriptionsPanelContent
 					activeAccountId={activeAccount?.providerId}
 					activeContextKey={`${session}:${conversation}:${activeProviderId ?? ""}`}
-					activeFolded={activeFolded}
 					compactRail={false}
 					sendTarget={{ session, conversation }}
 					state={state}
@@ -1150,7 +1145,6 @@ function SubscriptionsPanelContent({
 	state,
 	activeAccountId,
 	activeContextKey,
-	activeFolded,
 	compactRail,
 	onOpenPane,
 	sendTarget,
@@ -1158,8 +1152,6 @@ function SubscriptionsPanelContent({
 	readonly state: SubscriptionPollState;
 	readonly activeAccountId: ProviderId | undefined;
 	readonly activeContextKey: string | null;
-	/** Whether the person folded the active account; the next active account then stays folded too. */
-	readonly activeFolded: RefObject<boolean>;
 	readonly compactRail: boolean;
 	readonly onOpenPane?: (() => void) | undefined;
 	readonly sendTarget?: SendTarget;
@@ -1167,6 +1159,7 @@ function SubscriptionsPanelContent({
 	const { t } = useMessages(messages);
 	const stackRef = useRef<HTMLDivElement>(null);
 	const scrolled = useRef(false);
+	const [activeFolded, setActiveFolded] = usePageSlot(ActiveFolded, compactRail ? "rail" : "pane");
 
 	const ordered = useMemo(
 		() => orderAccountsByActive(state.accounts, activeAccountId),
@@ -1261,6 +1254,7 @@ function SubscriptionsPanelContent({
 						account={account}
 						activeContextKey={activeContextKey}
 						activeFolded={activeFolded}
+						onActiveFolded={setActiveFolded}
 						compactRail={compactRail}
 						isActive={account.providerId === defaultOpenId}
 						key={account.providerId}
@@ -1398,6 +1392,7 @@ function SubscriptionAccountCard({
 	isActive,
 	activeContextKey,
 	activeFolded,
+	onActiveFolded,
 	compactRail,
 	now,
 }: {
@@ -1405,7 +1400,8 @@ function SubscriptionAccountCard({
 	readonly isActive: boolean;
 	readonly activeContextKey: string | null;
 	/** Whether the person folded the active account; the next active account then stays folded too. */
-	readonly activeFolded: RefObject<boolean>;
+	readonly activeFolded: boolean;
+	readonly onActiveFolded: (folded: boolean) => void;
 	readonly compactRail: boolean;
 	readonly now: number;
 }) {
@@ -1418,7 +1414,7 @@ function SubscriptionAccountCard({
 		if (appliedKeyRef.current !== activeContextKey) {
 			appliedKeyRef.current = activeContextKey;
 		}
-		if (isActive && !activeFolded.current) {
+		if (isActive && !activeFolded) {
 			disclosure.current.open = true;
 		} else if (compactRail) {
 			disclosure.current.open = false;
@@ -1456,9 +1452,13 @@ function SubscriptionAccountCard({
 		>
 			{/* biome-ignore lint/a11y/noStaticElementInteractions: a summary is natively interactive, keyboard included */}
 			<summary
-				onClick={() => {
-					// The click comes before the toggle: an open account is about to fold.
-					if (isActive && disclosure.current) activeFolded.current = disclosure.current.open;
+				onClick={(event) => {
+					const details = disclosure.current;
+					if (!isActive || !details) return;
+					// Toggled here: the effect above may run before the browser's own toggle, which would undo it.
+					event.preventDefault();
+					details.open = !details.open;
+					onActiveFolded(!details.open);
 				}}
 			>
 				<DisclosureChevron />

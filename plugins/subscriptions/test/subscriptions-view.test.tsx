@@ -335,6 +335,30 @@ it("docks at the bottom of the sidebar, mounts a permanent rich-popover gauge be
 	assert.deepEqual(activePage.errors, []);
 });
 
+it("keeps the active account folded when the view is mounted anew", async (t) => {
+	const activePage = await startPage(t, [COPILOT_ACCOUNT, RADIUS_ACCOUNT]);
+	const activeCard = () =>
+		waitFor(() => {
+			const card = document.querySelector<HTMLDetailsElement>(
+				"[data-subscriptions-rail] [data-subscription-active]",
+			);
+			assert.ok(card);
+			return card;
+		});
+	const before = await activeCard();
+	assert.equal(before.open, true);
+	await activePage.user.click(before.querySelector("summary")!);
+	assert.equal(before.open, false);
+
+	activePage.render(<div />);
+	await waitFor(() => assert.ok(document.querySelector("[data-subscriptions-rail]") === null));
+	activePage.render(<Root />);
+	const after = await activeCard();
+	assert.ok(after !== before);
+	assert.equal(after.open, false);
+	assert.deepEqual(activePage.errors, []);
+});
+
 it("docks in the phone drawer and keeps its portal targets when the host drawer is closed and reopened", async (t) => {
 	const activePage = await startPage(t, [COPILOT_ACCOUNT], "/", PHONE);
 	const openRail = await waitFor(() => {
