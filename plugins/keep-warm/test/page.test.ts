@@ -143,6 +143,7 @@ it("draws a session's text on return before the server answers, long after Pi Ro
 			await browser.evaluate(SETTLED);
 		};
 		await browser.evaluate(SETTLED);
+		// real time: only when asked to measure it (KEEP_WARM_REAL)
 		if (REAL) await new Promise((done) => setTimeout(done, LINGER + 2000));
 		else await elapse(LINGER);
 		await browser.evaluate(`window.cut = ${!BASELINE}`);

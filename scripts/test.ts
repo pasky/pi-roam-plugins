@@ -13,11 +13,13 @@ import { spec } from "node:test/reporters";
 import { parseArgs } from "node:util";
 
 const REGISTER = "@earendil-works/pi-roam/v1/testing/register";
+/** What the whole run may take before it says which files to look at: 20 s on a quiet machine, and some for a busy one. */
+const SLOW_S = 25;
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 const { values, positionals } = parseArgs({
 	allowPositionals: true,
-	options: { name: { type: "string" }, concurrency: { type: "string", default: "8" } },
+	options: { name: { type: "string" }, concurrency: { type: "string", default: "12" } },
 });
 
 // Not in /tmp: esbuild lists every folder above a file it bundles, and /tmp can hold a hundred thousand entries.
@@ -52,6 +54,7 @@ Object.assign(process.env, {
 	PI_ROAM_FACET_CACHE: facets,
 	PI_ROAM_TEST_WORKER_CACHE: workers,
 });
+const began = performance.now();
 const bundle = await sharedBundle(files.filter((file) => file.endsWith(".tsx")));
 if (bundle !== undefined) process.env.PI_ROAM_COMPONENT_BUNDLE = bundle.handed;
 const tests = run({
@@ -72,8 +75,17 @@ tests.on("test:summary", ({ file, duration_ms }) => {
 	if (file !== undefined && values.name === undefined) times[relative(process.cwd(), file)] = Math.round(duration_ms);
 });
 tests.once("end", () => {
-	writeFileSync(timesFile, JSON.stringify(times));
 	void bundle?.close();
+	writeFileSync(timesFile, JSON.stringify(times));
+	const seconds = Math.round((performance.now() - began) / 1000);
+	if (positionals.length > 0 || values.name !== undefined || seconds <= SLOW_S) return;
+	const slowest = [...files].sort((a, b) => timeOf(b) - timeOf(a)).slice(0, 3);
+	const each = slowest.map((file) => `  ${Math.round(timeOf(file) / 1000)} s  ${relative(process.cwd(), file)}`);
+	process.once("exit", () =>
+		console.error(
+			`\nSLOW: the tests took ${seconds} s, more than ${SLOW_S}. Look at the slowest files:\n${each.join("\n")}`,
+		),
+	);
 });
 tests.compose(spec).pipe(process.stdout);
 

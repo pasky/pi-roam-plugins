@@ -1,4 +1,5 @@
 - Apply your plugin changes live once tested.
 - `npm test` and `npm run check` need Node 26; the shell's default is 22, where worker tests fail with `getTestContext is not a function`. Use Pi Roam's own: `PATH=$(ls -d ~/.local/share/pi/install/node/node-v26*/bin):$PATH npm test`.
 - Run tests with `npm test`, or `npm test -- <files> [--name <pattern>]` for some: never `node --test` over many files, which once ran the machine out of memory.
+- Tests wait for events, never for time: no sleeps (`npm run check` and the pre-commit hook refuse them), no waiting out a timeout. The whole `npm test` stays around 20 s; when it says SLOW, fix the slowest file, don't raise the limit.
 - README screenshots: `npm run screenshots` (Node 26); to add one, read the top of `scripts/screenshots.ts`. Never shoot the live Pi.

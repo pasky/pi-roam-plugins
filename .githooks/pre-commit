@@ -1,0 +1,3 @@
+#!/bin/sh
+# Seconds would be too long here: only the check for sleeps in tests. Set up by `git config core.hooksPath .githooks`.
+exec node --disable-warning=ExperimentalWarning scripts/check-sleeps.ts
