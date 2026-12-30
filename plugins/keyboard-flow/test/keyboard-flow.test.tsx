@@ -257,7 +257,10 @@ it("scrolls with PageUp/PageDown (re-engaging follow mode) and ArrowUp at start 
 	await page.user.keyboard("{PageUp}");
 	await waitFor(() => assert.ok(scroller.scrollTop <= bottomTop - 350));
 	// Let the smooth PageUp animation finish before snapshotting midScroll.
-	await new Promise((r) => setTimeout(r, 250));
+	for (let still = 0, last = scroller.scrollTop; still < 5; last = scroller.scrollTop) {
+		await new Promise(requestAnimationFrame);
+		still = scroller.scrollTop === last ? still + 1 : 0;
+	}
 	const midScroll = scroller.scrollTop;
 	// Put caret back at offset 5 and press ArrowUp -> should NOT scroll!
 	mid.setStart(textNode, 5);

@@ -47,6 +47,11 @@ const sideways = (block: HTMLElement) => {
 	return scroller.scrollWidth - scroller.clientWidth;
 };
 
+/** The plugin looks at a block as the browser reports its size or place, once a frame: a few frames later it has. */
+async function settled() {
+	for (let frame = 0; frame < 8; frame++) await new Promise(requestAnimationFrame);
+}
+
 it("only a block with long lines gets a toggle, which wraps it inside the column and back", async () => {
 	const page = await componentPage();
 	page.render(<Answer code={[SHORT, LONG]} />);
@@ -69,7 +74,7 @@ it("only a block with long lines gets a toggle, which wraps it inside the column
 		assert.ok(long.offsetHeight > short.offsetHeight * 2, "takes several lines");
 	});
 	// It keeps its toggle once the wrapped block is looked at again.
-	await new Promise((resolve) => setTimeout(resolve, 100));
+	await settled();
 	assert.equal(toggleOf(long), toggle);
 
 	const text = long.querySelector("pre")!;
@@ -97,7 +102,6 @@ it("follows the setting, and picks up a block whose lines grow long", async () =
 it("offers the toggle by the text and the column alone, and keeps a pick from narrow to wide and back", async () => {
 	const page = await componentPage();
 	const line = ["word ".repeat(12).trim()];
-	const settled = () => new Promise((resolve) => setTimeout(resolve, 150));
 	page.render(<Answer code={line} width={300} />);
 	await waitFor(() => assert.ok(toggleOf(blocks()[0])));
 	const block = blocks()[0]!;
@@ -147,7 +151,7 @@ it("leaves a block alone in a row the browser skips off screen, until it is scro
 		</div>,
 	);
 	await waitFor(() => assert.equal(blocks().length, 1));
-	await new Promise((resolve) => setTimeout(resolve, 300));
+	await settled();
 	assert.equal(toggleOf(blocks()[0]), null);
 	document.querySelector("[data-test-scroller]")!.scrollTo(0, 6000);
 	await waitFor(() => assert.ok(toggleOf(blocks()[0])));
