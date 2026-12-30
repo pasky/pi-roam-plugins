@@ -347,8 +347,17 @@ it("keeps the active account folded when the view is mounted anew", async (t) =>
 		});
 	const before = await activeCard();
 	assert.equal(before.open, true);
+	const other = document.querySelector<HTMLDetailsElement>(
+		"[data-subscriptions-rail] [data-subscription-account]:not([data-subscription-active])",
+	)!;
+	await activePage.user.click(other.querySelector("summary")!);
 	await activePage.user.click(before.querySelector("summary")!);
 	assert.equal(before.open, false);
+	assert.equal(other.open, true, "folding the active account leaves the others alone");
+	assert.ok(
+		Object.keys(localStorage).some((key) => key.includes("active-folded")),
+		"the fold is kept in browser storage",
+	);
 
 	activePage.render(<div />);
 	await waitFor(() => assert.ok(document.querySelector("[data-subscriptions-rail]") === null));
@@ -669,7 +678,7 @@ it("resets the account list on provider changes only if it was scrolled", async 
 	}
 });
 
-it("previews just the pane conversation's active provider quota without account names or billing details", async (t) => {
+it("previews just the pane conversation's active provider quota without account names or billing details, and keeps its fold", async (t) => {
 	const session = ids.session("subscription-share-fixture");
 	const model = standInValue<ModelChoice | null>({
 		provider: copilotId,
@@ -698,5 +707,13 @@ it("previews just the pane conversation's active provider quota without account 
 		assert.ok(!screen.queryByRole("dialog", { name: "Send to Agent" }));
 		assert.equal(send().disabled, true, "balance-only accounts do not send a quota summary");
 	});
+
+	const active = () => document.querySelector<HTMLDetailsElement>("[data-subscription-active]");
+	await user.click(active()!.querySelector("summary")!);
+	assert.equal(active()?.open, false);
+	activePage.render(<div />);
+	await waitFor(() => assert.ok(active() === null));
+	activePage.render(<QuotaPane />);
+	await waitFor(() => assert.equal(active()?.open, false, "the pane keeps its fold when mounted anew"));
 	assert.deepEqual(activePage.errors, []);
 });

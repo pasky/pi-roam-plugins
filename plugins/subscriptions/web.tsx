@@ -1407,19 +1407,15 @@ function SubscriptionAccountCard({
 }) {
 	const { t } = useMessages(messages);
 	const disclosure = useRef<HTMLDetailsElement>(null);
-	const appliedKeyRef = useRef<string | null>(null);
+	// Only the active card follows the fold: toggling it leaves the others as the person set them.
+	const folded = isActive && activeFolded;
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: a session switch sets the cards anew
 	useLayoutEffect(() => {
 		if (!disclosure.current) return;
-		if (appliedKeyRef.current !== activeContextKey) {
-			appliedKeyRef.current = activeContextKey;
-		}
-		if (isActive && !activeFolded) {
-			disclosure.current.open = true;
-		} else if (compactRail) {
-			disclosure.current.open = false;
-		}
-	}, [isActive, activeContextKey, activeFolded, compactRail]);
+		if (isActive) disclosure.current.open = !folded;
+		else if (compactRail) disclosure.current.open = false;
+	}, [isActive, activeContextKey, folded, compactRail]);
 
 	const [, subtitle, fallbackKind] = PROVIDER_META[account.provider];
 	const markKind = account.thingKind ?? fallbackKind;
