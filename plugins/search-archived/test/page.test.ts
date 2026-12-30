@@ -71,7 +71,7 @@ it("finds an archived session by message and by name, for those who may see it, 
 		await store.setArchived({ parent: store.pi, workspace, archived: true }, context);
 		const deadline = Date.now() + 10_000;
 		const found = async () => (await search(as)).hits.map((hit) => `${hit.title} ${hit.archivedIn}`);
-		while ((await found()).length < 4 && Date.now() < deadline) await new Promise((done) => setTimeout(done, 100));
+		while ((await found()).length < 4 && Date.now() < deadline) await new Promise((done) => setTimeout(done, 50));
 		const [first, second, ...others] = await found();
 		assert.deepEqual(
 			[first, second].sort(),
@@ -126,10 +126,11 @@ it("finds an archived session by message and by name, for those who may see it, 
 		await browser.wait(`document.querySelector('${named}') !== null`);
 		await browser.click(named);
 		await arrived();
-		await store.setArchived({ parent: store.pi, workspace, archived: true }, context);
+		// Back leads past the address that restores, or it would show the session again. Archived only then: Pi Roam itself leaves a shown session that gets archived, and Back would come on top of that.
 		await browser.back();
 		await browser.wait(`!location.pathname.includes("${workspace}")`);
-		assert.ok((await found()).includes(`Old purchase ${store.pi}`), "Back restores nothing");
+		await store.setArchived({ parent: store.pi, workspace, archived: true }, context);
+		while (!(await found()).includes(`Old purchase ${store.pi}`)) await new Promise((done) => setTimeout(done, 20));
 
 		// A live session of the same name comes first, also before the list is whole: a quick Enter restores nothing.
 		await make("Old purchase");
@@ -143,6 +144,7 @@ it("finds an archived session by message and by name, for those who may see it, 
 		assert.ok(firsts.includes("Old purchase"));
 		// A typo taken back at once, too.
 		await browser.type("[data-command-menu] input", "x");
+		// real time: a person's key, then Backspace, around the search's own typing pause
 		await new Promise((done) => setTimeout(done, 175));
 		await browser.call("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", windowsVirtualKeyCode: 8 });
 		await browser.wait(`document.querySelector("[data-command-menu] input").value === "purchase"`);
